@@ -1,0 +1,61 @@
+# Mapas com dados abertos da E-REDES
+
+Quatro curiosidades sobre a rede elétrica de Portugal continental, em mapas feitos com R. Cruzam os dados abertos da E-REDES com os Censos 2021 (INE) e com os limites oficiais das freguesias (DGT).
+
+| | |
+|---|---|
+| ![Pessoas e autoconsumo](figuras/post1_1_relevo.jpg) | ![Crescimento do autoconsumo](figuras/post2_1_relevo.jpg) |
+| **1. Onde vive a gente e onde está o autoconsumo**<br>Metade da população vive em 2,7 % do território. Aí estão só 28 % das instalações.<br>[HTML](relatorios/1_populacao_e_autoconsumo.html) · [PDF](relatorios/1_populacao_e_autoconsumo.pdf) · [qmd](relatorios/1_populacao_e_autoconsumo.qmd) | **2. Onde o autoconsumo mais cresceu**<br>De 132 mil para 301 mil instalações em menos de quatro anos.<br>[HTML](relatorios/2_crescimento_do_autoconsumo.html) · [PDF](relatorios/2_crescimento_do_autoconsumo.pdf) · [qmd](relatorios/2_crescimento_do_autoconsumo.qmd) |
+| ![Carros elétricos e painéis](figuras/post3_1_relevo.jpg) | ![Só postes](figuras/post4_1_postes.png) |
+| **3. Carros elétricos e painéis: dois mapas diferentes**<br>Entre concelhos, as duas taxas não andam juntas.<br>[HTML](relatorios/3_carros_eletricos_e_autoconsumo.html) · [PDF](relatorios/3_carros_eletricos_e_autoconsumo.pdf) · [qmd](relatorios/3_carros_eletricos_e_autoconsumo.qmd) | **4. Portugal desenhado pelos postes**<br>Quase três milhões de apoios de baixa tensão, e mais nada.<br>[HTML](relatorios/4_portugal_desenhado_por_postes.html) · [PDF](relatorios/4_portugal_desenhado_por_postes.pdf) · [qmd](relatorios/4_portugal_desenhado_por_postes.qmd) |
+
+O GitHub mostra o código dos ficheiros HTML, não a página. Para os ver, descarregar e abrir no navegador, ou ler o PDF.
+
+## O que está em cada pasta
+
+| Pasta ou ficheiro | Conteúdo |
+|---|---|
+| `analise_completa.R` | A análise toda num só ficheiro, que corre sozinho numa pasta vazia |
+| `R/` | Os mesmos passos, em ficheiros separados: recolha, preparação e um por post |
+| `relatorios/` | Quatro documentos Quarto, com HTML e PDF |
+| `figuras/` | As imagens dos posts, em formato vertical (2160 × 2700) |
+| `dados/tratados/` | Tabelas por freguesia e por concelho, limites simplificados e matrizes dos relevos |
+| `dados/dicionario.csv` | O significado, a unidade e a fonte de cada coluna das tabelas tratadas |
+| `dados/registo_recolha.csv` | Um registo por ficheiro descarregado: endereço, data, bytes, SHA-256 e licença |
+| `dados/fontes.csv` | As fontes, a cobertura, as transformações e a citação de cada uma |
+| `dados/validacao.csv` | Os testes aos dados, com o valor obtido e o esperado |
+
+Os dados brutos (cerca de 430 MB) não estão no repositório. O script de recolha volta a descarregá-los.
+
+## Como refazer
+
+Com R 4.5 ou posterior e o [Quarto](https://quarto.org), a partir desta pasta:
+
+```r
+install.packages("renv"); renv::restore()     # pacotes nas versões usadas
+source("R/01_recolher.R", encoding = "UTF-8") # descarrega os dados brutos
+source("R/02_preparar.R", encoding = "UTF-8") # junta, valida e grava dados/tratados
+```
+
+Depois, no terminal, `quarto render` faz as figuras e os quatro relatórios em HTML e PDF.
+
+Para refazer só as figuras e os relatórios, basta o último passo, porque os dados tratados já cá estão. Os relevos em 3D são a parte lenta (uns minutos cada um). Ficam guardados em `figuras/_relevo_post*.png` e só voltam a ser feitos se esses ficheiros faltarem ou com `MAPAS_REFAZER_3D=sim`.
+
+## Decisões que mudam os resultados
+
+- **Freguesias de 2025.** A Lei n.º 25-A/2025 repôs freguesias agregadas em 2013. A E-REDES passou os dados para os códigos novos entre maio e setembro de 2026, mas os Censos 2021 usam os antigos. A população foi somada de novo, a partir das subsecções do INE, dentro dos limites da CAOP 2025. As comparações no tempo são por concelho.
+- **Outros distribuidores.** Em 19 freguesias a E-REDES tem menos de 0,4 contratos domésticos por alojamento, sinal de que a baixa tensão é de outra entidade. Ficam a cinzento e fora das taxas.
+- **População.** Vem dos Censos 2021 e não do [GPW v4 da NASA](https://www.earthdata.nasa.gov/data/projects/gpw), cuja estimativa de 2020 é extrapolada da ronda de censos de 2010.
+- **Pontos de ligação para carros.** São ligações à rede para postos de carregamento, não uma contagem de carregadores. A potência não foi usada, porque o campo não parece ser um total.
+
+## Fontes e licenças dos dados
+
+- E-REDES - Distribuição de Eletricidade, [Portal Open Data E-REDES](https://e-redes.opendatasoft.com/), CC BY 4.0. Acedido em 22/12/2026. A E-REDES pede que se use #PortalOpenData_E_REDES nas redes sociais.
+- Direção-Geral do Território, [CAOP 2025](https://dados.gov.pt/pt/datasets/60d2014a0781901deb63323f/), CC BY 4.0, via dados.gov.pt.
+- Instituto Nacional de Estatística, Censos 2021, [BGRI e grelha de 1 km](https://mapas.ine.pt/).
+
+As tabelas de `dados/tratados/` derivam destas fontes. Quem as usar deve citar as fontes originais.
+
+## Autor
+
+Tiago L. Afonso, Universidade da Beira Interior. ORCID [0000-0002-6120-0634](https://orcid.org/0000-0002-6120-0634).

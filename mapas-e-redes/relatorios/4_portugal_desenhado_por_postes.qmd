@@ -1,0 +1,135 @@
+---
+title: "Portugal desenhado pelos postes"
+subtitle: "Quase três milhões de apoios da rede de baixa tensão, um a um"
+date: 2026-12-22
+---
+
+```{r}
+#| label: preparar
+#| include: false
+source("R/00_config.R", encoding = "UTF-8")
+knitr::opts_chunk$set(out.width = if (knitr::pandoc_to("typst")) "54%" else "74%")
+knitr::read_chunk("R/06_post4_postes.R")
+```
+
+```{r}
+#| label: p4-dados
+```
+
+```{r}
+#| label: p4-numeros
+```
+
+```{r}
+#| label: p4-estilo
+#| include: false
+```
+
+```{r}
+#| label: resumo-numeros
+#| include: false
+conta <- count(recortes, local) |> tibble::deframe()
+```
+
+A E-REDES publica as coordenadas dos apoios da rede de baixa tensão, os postes que levam a eletricidade até às casas. São `r n_pt(p4$total)`. Este relatório usa só esses pontos para desenhar o país e compara-os com a população dos Censos 2021.
+
+O essencial em três frases:
+
+- Há um poste de baixa tensão por cada `r n_pt(p4$por_poste, 1)` habitantes do continente.
+- Em `r n_pt(p4$freg_mais)` das `r n_pt(nrow(freg))` freguesias há mais postes do que pessoas. São `r pct(p4$area_mais)` do território e `r pct(p4$pop_mais, 1)` da população.
+- Entre concelhos, `r p4$max$concelho` tem `r n_pt(100 * p4$max$razao)` postes por 100 habitantes e o `r p4$min$concelho` tem `r n_pt(100 * p4$min$razao)`.
+
+## Só postes
+
+```{r}
+#| label: p4-pontos
+```
+
+```{r}
+#| label: fig-pontos
+#| echo: false
+#| fig-cap: "Apoios da rede de baixa tensão da E-REDES. Cada ponto é um quadrado de 250 m com pelo menos um poste."
+#| fig-alt: "Mapa em fundo escuro onde só se veem pontos amarelos, um por cada quadrado de 250 metros com postes. O contorno de Portugal continental aparece sem estar desenhado. O litoral Norte e Centro é denso e o Alentejo é quase vazio."
+guardar(p4_pontos(), "post4_1_postes.png")
+```
+
+Neste mapa não há fronteiras, estradas nem rios. O contorno do país, o litoral povoado, o vale do Tejo e as serras aparecem só pela presença ou pela falta de postes.
+
+## O relevo dos postes
+
+```{r}
+#| label: p4-relevo
+```
+
+```{r}
+#| label: fig-relevo
+#| echo: false
+#| fig-cap: "Número de apoios de baixa tensão por km², em relevo."
+#| fig-alt: "Mapa em relevo de Portugal continental em fundo escuro. As zonas mais altas estão no Noroeste, à volta de Lisboa e na margem sul do Tejo."
+guardar(p4_relevo(), "post4_2_relevo.jpg")
+```
+
+O concelho com mais postes por km² é `r p4$denso$concelho`, com `r n_pt(p4$denso$por_km2)`. No conjunto do continente são `r n_pt(p4$total / sum(freg$area_km2), 1)` por km².
+
+## Mais postes do que pessoas
+
+```{r}
+#| label: p4-razao
+```
+
+```{r}
+#| label: fig-razao
+#| echo: false
+#| fig-cap: "Apoios de baixa tensão por 100 habitantes, por freguesia. A amarelo, freguesias com mais postes do que residentes."
+#| fig-alt: "Mapa das freguesias. As que têm mais de um poste por habitante estão a amarelo e cobrem quase todo o interior Norte e Centro, parte do Alentejo e a serra algarvia. O litoral está a azul."
+guardar(p4_razao(), "post4_3_mais_postes_do_que_pessoas.png")
+```
+
+```{r}
+#| label: tbl-topo
+#| echo: false
+#| tbl-cap: "Os dez concelhos com mais apoios de baixa tensão por habitante."
+conc |> slice_max(razao, n = 10) |>
+  transmute(Concelho = concelho, Distrito = distrito, Habitantes = n_pt(pop), Postes = n_pt(postes),
+            `Postes por 100 hab.` = n_pt(100 * razao), `Postes por km²` = n_pt(por_km2)) |>
+  knitr::kable(align = c("l", "l", "r", "r", "r", "r"))
+```
+
+A rede tem de chegar a cada casa, viva lá muita ou pouca gente. Onde o povoamento é disperso e a população é pouca, cada habitante tem mais rede atrás de si. É uma forma de ver o custo fixo de distribuir eletricidade, embora aqui só se contem postes e não custos.
+
+O caso extremo é a freguesia de `r p4$max_freg$freguesia`, em `r p4$max_freg$concelho`: `r n_pt(p4$max_freg$postes)` postes para `r n_pt(p4$max_freg$pop)` residentes.
+
+## A mesma área, quatro redes
+
+```{r}
+#| label: p4-recortes
+```
+
+```{r}
+#| label: fig-recortes
+#| echo: false
+#| fig-cap: "Apoios de baixa tensão em quatro quadrados de 12 por 12 km, à mesma escala."
+#| fig-alt: "Quatro quadrados com pontos amarelos sobre fundo escuro. Em Lisboa e no Porto o centro está quase vazio e os postes aparecem na periferia. Na Covilhã formam uma faixa densa no sopé da serra. Em Oleiros são poucos e dispersos."
+guardar(p4_recortes(), "post4_4_recortes.png")
+```
+
+Os quatro quadrados têm 144 km² cada um. O do Porto tem `r n_pt(conta[["Porto"]])` postes, o da Covilhã `r n_pt(conta[["Covilhã"]])`, o de Lisboa `r n_pt(conta[["Lisboa"]])` e o de Oleiros `r n_pt(conta[["Oleiros"]])`. No centro das duas maiores cidades quase não há postes. A explicação mais simples é que aí a rede de baixa tensão é subterrânea ou segue pelas fachadas, mas o conjunto de dados não traz os cabos.
+
+## Cuidados de leitura
+
+- **Apoio e poste.** O termo da E-REDES é «apoio». Neste texto usa-se «poste», que é o caso mais comum.
+- **Só baixa tensão e só E-REDES.** Não estão aqui as linhas de média, alta e muito alta tensão, nem os postes de telecomunicações, nem as redes de outros distribuidores. As `r sum(freg$outro_distribuidor)` freguesias servidas por outras entidades estão a cinzento no mapa.
+- **Localização.** A E-REDES avisa que a informação é uma aproximação e pode ter omissões e imprecisões de localização.
+- **População de 2021.** A razão usa os residentes dos Censos 2021. Em zonas com muitas segundas casas, a população no verão é maior.
+
+## Dados
+
+```{r}
+#| label: fontes
+#| echo: false
+#| results: asis
+fontes <- readr::read_csv("dados/fontes.csv", show_col_types = FALSE) |> filter(grepl("4", relatorios))
+cat(paste0("- ", fontes$citacao, collapse = "\n"))
+```
+
+O código, o registo da recolha e as tabelas tratadas estão no [repositório do projeto, no GitHub](https://github.com/tiagolafonso/economia-da-energia/tree/main/mapas-e-redes).

@@ -1,0 +1,156 @@
+---
+title: "Carros elétricos e painéis: dois mapas diferentes"
+subtitle: "Ligações para postos de carregamento e unidades de autoconsumo"
+date: 2026-12-22
+---
+
+```{r}
+#| label: preparar
+#| include: false
+source("R/00_config.R", encoding = "UTF-8")
+knitr::opts_chunk$set(out.width = if (knitr::pandoc_to("typst")) "57%" else "74%")
+knitr::read_chunk("R/05_post3_carros_eletricos.R")
+```
+
+```{r}
+#| label: p3-dados
+```
+
+```{r}
+#| label: p3-numeros
+```
+
+```{r}
+#| label: p3-densidade
+#| include: false
+```
+
+```{r}
+#| label: resumo-numeros
+#| include: false
+rz <- function(s, i) cruz$razao[cruz$serie == s & cruz$classe == nomes_d[i]]
+menor <- slice_min(carros, taxa_ve, n = 1)
+topo_up <- slice_max(carros, taxa_upac, n = 1)
+```
+
+Um carro elétrico e um telhado com painéis parecem fazer parte da mesma mudança. Este relatório pergunta se também aparecem nos mesmos sítios. Comparam-se, por concelho e por freguesia, os pontos de ligação à rede para postos de carregamento de veículos elétricos e as unidades de produção para autoconsumo (UPAC).
+
+O essencial em três frases:
+
+- No terceiro trimestre de 2026 havia `r n_pt(p3$n_fim)` pontos de ligação para postos de carregamento, `r n_pt(p3$vezes_ve, 1)` vezes o número do primeiro trimestre de 2023. O autoconsumo multiplicou-se por `r n_pt(p3$vezes_upac, 1)` no mesmo período.
+- Entre concelhos, as duas taxas por habitante não andam juntas: a correlação de Spearman é `r n_pt(p3$rho$estimate, 2)` (valor p de `r n_pt(p3$rho$p.value, 2)`).
+- Em `r n_pt(p3$freg_sem)` das `r n_pt(nrow(servidas))` freguesias servidas pela E-REDES não há nenhum ponto de ligação. São `r pct(p3$area_sem)` do território, mas só `r pct(p3$pop_sem)` da população.
+
+## Dois relevos
+
+```{r}
+#| label: p3-relevo
+```
+
+```{r}
+#| label: fig-relevo
+#| echo: false
+#| fig-cap: "Pontos de ligação para postos de carregamento por 10 mil habitantes e unidades de autoconsumo por mil habitantes, por concelho, em setembro de 2026."
+#| fig-alt: "Dois mapas em relevo por concelho. No dos carros elétricos, os pontos altos estão em Cascais, Oeiras, Arruda dos Vinhos e no Algarve. No do autoconsumo, estão em Óbidos, no Centro interior e no Alentejo, e Lisboa e o Porto são baixos."
+guardar(p3_relevo(), "post3_1_relevo.jpg")
+```
+
+O máximo dos carros elétricos está em `r p3$max$concelho`, com `r n_pt(p3$max$taxa_ve, 1)` pontos de ligação por 10 mil habitantes. O do autoconsumo está em `r topo_up$concelho`, com `r n_pt(topo_up$taxa_upac)` unidades por mil habitantes.
+
+```{r}
+#| label: tbl-topo
+#| echo: false
+#| tbl-cap: "Os dez concelhos com mais pontos de ligação para postos de carregamento por 10 mil habitantes."
+carros |> slice_max(taxa_ve, n = 10) |>
+  transmute(Concelho = concelho, Distrito = distrito, `Pontos de ligação` = n_pt(ve_n), `Por 10 mil hab.` = n_pt(taxa_ve, 1),
+            `Autoconsumo por mil hab.` = n_pt(taxa_upac, 1)) |>
+  knitr::kable(align = c("l", "l", "r", "r", "r"))
+```
+
+## A cidade troca a ordem
+
+```{r}
+#| label: codigo-p3-densidade
+#| eval: false
+#| code: !expr knitr::knit_code$get("p3-densidade")
+```
+
+```{r}
+#| label: fig-densidade
+#| echo: false
+#| fig-cap: "Taxas por habitante em cada grupo de densidade, em múltiplos da média do continente."
+#| fig-alt: "Duas linhas que se cruzam. O autoconsumo está cerca de 1,5 vezes acima da média nas freguesias rurais e desce para 0,2 nas mais densas. Os pontos de ligação para carros começam a metade da média nas rurais e ficam acima da média a partir de 250 habitantes por km²."
+guardar(p3_densidade(), "post3_2_densidade.png")
+```
+
+Nas freguesias com menos de 20 habitantes por km², o autoconsumo por habitante está em `r n_pt(rz("Autoconsumo", 1), 1)` vezes a média do continente e os pontos de ligação para carros em `r n_pt(rz("Pontos de ligação para carros", 1), 1)` vezes. Nas que têm 5000 ou mais habitantes por km², os valores são `r n_pt(rz("Autoconsumo", 9), 1)` e `r n_pt(rz("Pontos de ligação para carros", 9), 1)`.
+
+Uma leitura possível é que os postos de carregamento seguem as pessoas e o trânsito, enquanto o autoconsumo segue os telhados. Os dados são compatíveis com isso, mas não o provam.
+
+## Concelho a concelho
+
+```{r}
+#| label: p3-dispersao
+```
+
+```{r}
+#| label: fig-dispersao
+#| echo: false
+#| fig-cap: "Unidades de autoconsumo por mil habitantes e pontos de ligação para postos de carregamento por 10 mil habitantes, por concelho. As linhas tracejadas são as médias do continente."
+#| fig-alt: "Gráfico de dispersão dos 278 concelhos, sem relação visível entre as duas taxas. Cascais e Oeiras têm muitos pontos de ligação e autoconsumo abaixo da média. Óbidos tem muito dos dois. Vila Nova de Poiares e Mação têm muito autoconsumo e quase nenhum ponto de ligação."
+guardar(p3_dispersao(), "relatorio3_dispersao.png")
+```
+
+Há concelhos em todos os cantos do gráfico. Lisboa tem muitos pontos de ligação e quase nenhum autoconsumo por habitante. Vila Nova de Poiares tem o contrário. Óbidos e Vila Velha de Ródão estão acima da média nos dois.
+
+## Quem cresce mais depressa
+
+```{r}
+#| label: p3-indice
+```
+
+```{r}
+#| label: fig-indice
+#| echo: false
+#| fig-cap: "Pontos de ligação para postos de carregamento e unidades de autoconsumo no continente, com março de 2023 igual a 100."
+#| fig-alt: "Duas linhas a partir de 100 em março de 2023. Em setembro de 2026 os pontos de ligação para carros estão em 336 e o autoconsumo em 211."
+guardar(p3_indice(), "post3_3_indice.png")
+```
+
+Os pontos de ligação para carros partiram de uma base muito menor (`r n_pt(p3$n_ini)`, contra `r n_pt(first(filter(indice, serie == "Autoconsumo")$n))` unidades de autoconsumo), o que ajuda a crescer depressa em percentagem.
+
+## Onde ainda não há nenhum
+
+```{r}
+#| label: p3-vazios
+```
+
+```{r}
+#| label: fig-vazios
+#| echo: false
+#| fig-cap: "Freguesias com e sem pontos de ligação para postos de carregamento, no terceiro trimestre de 2026."
+#| fig-alt: "Mapa das freguesias. As que têm pelo menos um ponto de ligação cobrem o litoral, a área de Lisboa e o Algarve. No interior Norte e Centro a maioria não tem nenhum."
+guardar(p3_vazios(), "post3_4_vazios.png")
+```
+
+Todos os concelhos do continente têm pelo menos um ponto de ligação, mas a distância dentro do concelho pode ser grande. O valor mais baixo por habitante é o de `r menor$concelho`, com `r n_pt(menor$ve_n)` ponto para `r n_pt(menor$pop)` residentes.
+
+## Cuidados de leitura
+
+- **Pontos de ligação não são carregadores.** O portal conta ligações à rede para postos de carregamento. Uma ligação pode servir vários carregadores, e um carregador em casa, ligado ao contador da habitação, não deve estar aqui.
+- **A potência ficou de fora.** O campo da potência máxima admissível parece dar o nível de cada grupo de ligações e não o total. Somá-lo daria um número errado.
+- **Datas.** As figuras por concelho usam setembro de 2026 nos dois casos. O gráfico por densidade usa o autoconsumo de novembro de 2026, o último mês disponível, e os pontos de ligação de setembro.
+- **Outros distribuidores.** Em `r sum(freg$outro_distribuidor)` freguesias a baixa tensão é de outra entidade, e os postos podem estar ligados a essa rede. Ficaram fora das contas por freguesia.
+- **Residentes não são utilizadores.** Dividir por residentes sobe a taxa onde há turismo e trânsito de passagem, como em Albufeira.
+
+## Dados
+
+```{r}
+#| label: fontes
+#| echo: false
+#| results: asis
+fontes <- readr::read_csv("dados/fontes.csv", show_col_types = FALSE) |> filter(grepl("3", relatorios))
+cat(paste0("- ", fontes$citacao, collapse = "\n"))
+```
+
+O código, o registo da recolha e as tabelas tratadas estão no [repositório do projeto, no GitHub](https://github.com/tiagolafonso/economia-da-energia/tree/main/mapas-e-redes).

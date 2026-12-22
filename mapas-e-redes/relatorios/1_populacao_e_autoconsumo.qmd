@@ -1,0 +1,160 @@
+---
+title: "Onde vive a gente e onde está o autoconsumo"
+subtitle: "População e unidades de autoconsumo, freguesia a freguesia"
+date: 2026-12-22
+---
+
+```{r}
+#| label: preparar
+#| include: false
+source("R/00_config.R", encoding = "UTF-8")
+knitr::opts_chunk$set(out.width = if (knitr::pandoc_to("typst")) "57%" else "74%")
+knitr::read_chunk("R/03_post1_populacao_autoconsumo.R")
+```
+
+```{r}
+#| label: p1-dados
+```
+
+```{r}
+#| label: p1-numeros
+```
+
+```{r}
+#| label: p1-manchas
+#| include: false
+```
+
+```{r}
+#| label: p1-densidade
+#| include: false
+```
+
+```{r}
+#| label: resumo-numeros
+#| include: false
+ultimo <- ler_tratado("upac_continente_mes.csv") |> filter(data == max(data))
+tot <- sum(ultimo$n); gw <- sum(ultimo$kw) / 1e6; sem_freguesia <- tot - sum(freg$upac_n)
+hab <- filter(por_densidade, medida == "Por mil habitantes"); edf <- filter(por_densidade, medida == "Por mil edifícios")
+campo <- servidas |> filter(densidade < 250) |> summarise(t = 1000 * sum(upac_n) / sum(pop)) |> pull(t)
+cidade <- hab$taxa[9]
+arredores <- servidas |> filter(densidade >= 250, densidade < 2500) |> summarise(t = 1000 * sum(upac_n) / sum(edif)) |> pull(t)
+baixas <- manchas |> st_drop_geometry() |> filter(tipo == "baixa, vizinhas baixas")
+```
+
+Em novembro de 2026 estavam ligadas à rede da E-REDES, no continente, `r n_pt(tot)` unidades de produção para autoconsumo (UPAC), com `r n_pt(gw, 1)` GW de potência. Este relatório cruza a localização dessas unidades com a população dos Censos 2021, freguesia a freguesia.
+
+O essencial em três frases:
+
+- Metade da população vive em `r n_pt(p1$n_metade)` freguesias, que ocupam `r pct(p1$area_metade, 1)` do território. Nesse território estão `r pct(p1$upac_metade)` das unidades de autoconsumo.
+- Nas freguesias com menos de 250 habitantes por km² há `r n_pt(campo)` unidades por mil habitantes. Nas que têm 5000 ou mais, há `r n_pt(cidade)`.
+- Quando se divide por edifícios em vez de habitantes, os valores mais altos passam para os arredores das cidades.
+
+## Dois relevos do mesmo país
+
+À esquerda, a altura é o número de habitantes por km². À direita, é o número de unidades de autoconsumo por mil habitantes. As áreas metropolitanas são os picos do primeiro mapa e as zonas mais baixas do segundo.
+
+```{r}
+#| label: p1-relevo
+```
+
+```{r}
+#| label: p1-relevo-figura
+```
+
+```{r}
+#| label: fig-relevo
+#| echo: false
+#| fig-cap: "População (Censos 2021, grelha de 1 km) e unidades de autoconsumo por mil habitantes (novembro de 2026), em relevo."
+#| fig-alt: "Dois mapas em relevo de Portugal continental. No da população, os picos estão em Lisboa, no Porto e ao longo da costa. No do autoconsumo, os picos estão espalhados pelo interior, pelo Oeste e pelo Ribatejo, e as zonas de Lisboa e do Porto são baixas."
+guardar(p1_relevo(), "post1_1_relevo.jpg")
+```
+
+Os dois casos do rodapé da figura mostram o contraste. A freguesia de `r p1$alta$freguesia`, em `r p1$alta$concelho`, tem a taxa mais alta do continente: `r n_pt(p1$alta$upac_n)` unidades para `r n_pt(p1$alta$pop)` habitantes. A `r p1$baixa$freguesia`, na `r p1$baixa$concelho`, tem `r n_pt(p1$baixa$upac_n)` unidades para `r n_pt(p1$baixa$pop)` habitantes, a taxa mais baixa entre as freguesias com mais de 5000 residentes.
+
+O relevo foi desenhado com o pacote `rayshader`. Serve para ver o contraste, não para ler valores, porque as colunas altas tapam o que está atrás. Os valores leem-se no mapa seguinte.
+
+## O mapa por freguesia
+
+```{r}
+#| label: p1-mapa
+```
+
+```{r}
+#| label: fig-mapa
+#| echo: false
+#| fig-cap: "Unidades de autoconsumo por mil habitantes, por freguesia, em novembro de 2026."
+#| fig-alt: "Mapa das freguesias do continente por classes de unidades de autoconsumo por mil habitantes. As freguesias de Lisboa, do Porto e dos concelhos vizinhos estão nas classes mais baixas."
+guardar(p1_mapa(), "post1_2_mapa.png")
+```
+
+A média do continente é de `r n_pt(p1$taxa_media, 1)` unidades por mil habitantes. Os valores baixos juntam-se em Lisboa, no Porto e nos concelhos à volta. Mas a proximidade da capital não chega para explicar o mapa: Fernão Ferro, no Seixal, tem `r n_pt(filter(freg, freguesia == "Fernão Ferro")$pop)` habitantes e `r n_pt(filter(freg, freguesia == "Fernão Ferro")$taxa)` unidades por mil.
+
+```{r}
+#| label: tbl-topo
+#| echo: false
+#| tbl-cap: "As dez freguesias com mais unidades de autoconsumo por mil habitantes, entre as que têm pelo menos mil residentes."
+servidas |> filter(pop >= 1000) |> slice_max(taxa, n = 10) |>
+  transmute(Freguesia = freguesia, Concelho = concelho, Habitantes = n_pt(pop), Unidades = n_pt(upac_n),
+            `Por mil hab.` = n_pt(taxa)) |>
+  knitr::kable(align = c("l", "l", "r", "r", "r"))
+```
+
+## Por habitante ou por edifício?
+
+```{r}
+#| label: codigo-p1-densidade
+#| eval: false
+#| code: !expr knitr::knit_code$get("p1-densidade")
+```
+
+```{r}
+#| label: fig-densidade
+#| echo: false
+#| fig-cap: "Unidades de autoconsumo por mil habitantes e por mil edifícios, conforme a densidade populacional da freguesia."
+#| fig-alt: "Dois gráficos de pontos lado a lado. Por mil habitantes, a taxa ronda 47 até 250 habitantes por km² e desce até 5 nas freguesias mais densas. Por mil edifícios, sobe de 45 até 118 nas densidades intermédias e volta a descer para 48."
+guardar(p1_densidade(), "post1_3_densidade.png")
+```
+
+O denominador muda a história. Por habitante, a taxa é quase constante até 250 habitantes por km² e depois cai. Por edifício, sobe até `r n_pt(max(edf$taxa))` por mil nas freguesias com 500 a 1000 habitantes por km² e volta a cair nas mais densas.
+
+Uma leitura possível é a do telhado: um prédio conta como um edifício, mas serve muitas famílias, que partilham a mesma cobertura. Estes dados são compatíveis com essa ideia, mas não a testam. Seria preciso saber em que tipo de edifício está cada unidade, e o portal não o diz.
+
+## As vizinhas parecem-se?
+
+```{r}
+#| label: codigo-p1-manchas
+#| eval: false
+#| code: !expr knitr::knit_code$get("p1-manchas")
+```
+
+```{r}
+#| label: fig-manchas
+#| echo: false
+#| fig-cap: "I de Moran local da taxa de autoconsumo por habitante, com freguesias contíguas como vizinhas."
+#| fig-alt: "Mapa das freguesias com autocorrelação espacial significativa. Duas grandes manchas baixas cobrem Lisboa e concelhos vizinhos e o Porto e concelhos vizinhos. As manchas altas são pequenas e dispersas, no Ribatejo, no Oeste, no Alentejo Central e em Trás-os-Montes."
+guardar(p1_manchas(), "relatorio1_manchas.png")
+```
+
+Sim, em parte. O I de Moran global é `r n_pt(moran_global$statistic, 2)` (valor p de `r n_pt(moran_global$p.value, 4)`, com 9999 permutações), o que indica que freguesias vizinhas têm taxas parecidas. As manchas mais nítidas são baixas: `r n_pt(nrow(baixas))` freguesias, quase todas nas áreas metropolitanas de Lisboa e do Porto, onde vivem `r n_pt(sum(baixas$pop) / 1e6, 1)` milhões de pessoas. As manchas altas são pequenas e dispersas.
+
+As taxas de freguesias com poucos habitantes variam mais por acaso. Por isso, antes do teste, cada taxa foi padronizada pela variância esperada para a sua população (Bayes empírico, como na função `EBImoran.mc` do pacote `spdep`). A significância local é a 5 %, com correção para testes múltiplos (FDR).
+
+## Cuidados de leitura
+
+- **O que conta como UPAC.** O portal conta unidades certificadas, ligadas à rede da E-REDES e com contrato ativo no último dia do mês. Pequenos painéis sem registo não aparecem.
+- **Outros distribuidores.** A ERSE identifica [dez operadores](https://www.erse.pt/eletricidade/funcionamento/distribuicao/) que distribuem só em baixa tensão. Em `r sum(freg$outro_distribuidor)` freguesias a E-REDES tem menos de 0,4 contratos domésticos por alojamento, sinal de que a rede é de outra entidade. Ficaram a cinzento e fora das taxas. A regra não apanha redes que servem só parte de uma freguesia, como pode acontecer em Cortes do Meio, na Covilhã.
+- **Freguesias de 2025.** A Lei n.º 25-A/2025 repôs freguesias que tinham sido agregadas em 2013, e a E-REDES já usa os códigos novos. Os Censos 2021 usam os antigos. A população foi por isso somada de novo, a partir das subsecções estatísticas do INE, dentro dos limites da CAOP 2025. O total bate certo com o publicado: `r n_pt(sum(freg$pop))` habitantes. Das unidades de autoconsumo, só `r n_pt(sem_freguesia)` ficou sem freguesia, por ainda ter um código antigo.
+- **Datas diferentes.** As unidades são de novembro de 2026 e a população é de abril de 2021. Onde a população mudou muito, a taxa tem erro.
+
+## Dados
+
+```{r}
+#| label: fontes
+#| echo: false
+#| results: asis
+fontes <- readr::read_csv("dados/fontes.csv", show_col_types = FALSE) |> filter(grepl("1", relatorios))
+cat(paste0("- ", fontes$citacao, collapse = "\n"))
+```
+
+O código, o registo da recolha e as tabelas tratadas estão no [repositório do projeto, no GitHub](https://github.com/tiagolafonso/economia-da-energia/tree/main/mapas-e-redes).

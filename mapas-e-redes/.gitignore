@@ -1,0 +1,23 @@
+# Dados brutos: grandes, voltam a ser descarregados por R/01_recolher.R
+dados/brutos/
+
+# Letra Barlow: descarregada do Google Fonts quando faz falta
+fontes/
+
+# Rascunhos dos textos para o LinkedIn: ficam só na pasta local
+posts/
+
+# Ficheiros temporários
+figuras/_teste/
+relatorios/img/
+.quarto/
+*_files/
+**/*.quarto_ipynb
+*.typ
+.Rproj.user/
+.Rhistory
+.RData
+.DS_Store
+Thumbs.db
+desktop.ini
+/.quarto/

@@ -1,0 +1,13 @@
+* text=auto
+*.R text eol=lf
+*.qmd text eol=lf
+*.md text eol=lf
+*.yml text eol=lf
+*.css text eol=lf
+*.pdf binary
+*.png binary
+*.jpg binary
+*.tif binary
+*.gpkg binary
+*.html linguist-documentation
+renv/** linguist-vendored

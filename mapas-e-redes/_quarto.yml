@@ -1,0 +1,51 @@
+project:
+  type: default
+  execute-dir: project
+  render:
+    - relatorios/*.qmd
+
+lang: pt
+author:
+  - name: Tiago L. Afonso
+    orcid: 0000-0002-6120-0634
+    affiliations:
+      - name: Universidade da Beira Interior, Covilhã, Portugal
+date-format: "D [de] MMMM [de] YYYY"
+
+tbl-colwidths: false
+
+execute:
+  warning: false
+  message: false
+
+format:
+  html:
+    theme: cosmo
+    css: relatorios/estilo.css
+    toc: true
+    toc-title: "Índice"
+    embed-resources: true
+    code-fold: true
+    code-summary: "Ver o código"
+    format-links:
+      - format: typst
+        text: "PDF"
+        icon: file-pdf
+      - html
+    fig-align: center
+    html-math-method: mathml
+  typst:
+    papersize: a4
+    margin:
+      x: 2.3cm
+      y: 2.2cm
+    mainfont: "Barlow"
+    font-paths: fontes
+    fontsize: 10.5pt
+    echo: false
+    fig-align: center
+    include-in-header:
+      - text: |
+          #show table: set par(justify: false)
+          #show table: set text(size: 9pt, hyphenate: false)
+          #show "E-REDES": nome => box(nome)

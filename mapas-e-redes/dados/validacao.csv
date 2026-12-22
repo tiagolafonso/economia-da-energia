@@ -1,0 +1,14 @@
+"teste","obtido","esperado","tolerancia","ok"
+"Censos 2021: população do continente na BGRI",9855909,9855909,0,TRUE
+"Censos 2021: população do continente na grelha de 1 km",9855909,9855909,0,TRUE
+"População que muda de concelho com a junção espacial",33,0,500,TRUE
+"População trocada entre freguesias sem alteração de código",1309,0,20000,TRUE
+"UPAC no último mês em freguesias sem par na CAOP 2025",1,0,5,TRUE
+"Pontos de ligação de VE sem par na CAOP 2025",0,0,5,TRUE
+"Postes fora dos limites do continente",0,0,1000,TRUE
+"Postos de transformação fora dos limites do continente",0,0,50,TRUE
+"UPAC: soma dos concelhos igual ao total do último mês",300970,300970,0,TRUE
+"Concelhos com dados de UPAC em todos os meses",13066,13066,0,TRUE
+"Postes: soma das freguesias igual ao ficheiro",2994636,2994636,0,TRUE
+"Postes na matriz de 250 m",2994636,2994636,0,TRUE
+"População na matriz de 1 km",9855908.99999978,9855909,500,TRUE

@@ -1,0 +1,170 @@
+---
+title: "Onde o autoconsumo mais cresceu"
+subtitle: "Unidades por concelho, de janeiro de 2023 a novembro de 2026"
+date: 2026-12-22
+---
+
+```{r}
+#| label: preparar
+#| include: false
+source("R/00_config.R", encoding = "UTF-8")
+knitr::opts_chunk$set(out.width = if (knitr::pandoc_to("typst")) "57%" else "74%")
+knitr::read_chunk("R/04_post2_crescimento.R")
+```
+
+```{r}
+#| label: p2-dados
+```
+
+```{r}
+#| label: p2-numeros
+```
+
+```{r}
+#| label: p2-escaloes
+#| include: false
+```
+
+```{r}
+#| label: p2-mensal
+#| include: false
+```
+
+```{r}
+#| label: resumo-numeros
+#| include: false
+sm <- summary(modelo_conv)
+conv <- list(beta = p2$beta, ep = sm$coefficients[2, 2], r2 = sm$r.squared, atraso = filter(cresc, concelho == "Alcoutim"))
+pq <- function(m, g) partes$parte[partes$medida == m & partes$grupo == g]
+pico <- slice_max(mensal, novas, n = 1); vale <- slice_min(mensal, novas, n = 1)
+peso_outros <- conc |> mutate(p = pop_outro_distribuidor / pop) |> slice_max(p, n = 4)
+meses <- c("janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro")
+mes_ano <- \(d) paste(meses[as.integer(format(d, "%m"))], "de", format(d, "%Y"))
+```
+
+Entre janeiro de 2023 e novembro de 2026, as unidades de produção para autoconsumo (UPAC) ligadas à rede da E-REDES passaram de `r n_pt(p2$n_ini)` para `r n_pt(p2$n_fim)`. A potência passou de `r n_pt(p2$mw_ini)` para `r n_pt(p2$mw_fim)` MW. Em média, houve mais uma unidade a cada `r n_pt(p2$minutos)` minutos.
+
+O essencial em três frases:
+
+- O número de unidades cresceu em todos os `r nrow(cresc)` concelhos do continente, no mínimo `r n_pt(100 * (min(cresc$vezes) - 1))` %.
+- Por habitante, o maior aumento foi em `r p2$max$concelho`, e o menor foi na `r p2$min$concelho`.
+- As unidades até 4 kW fizeram `r pct(pq("dn", "até 4 kW"))` do crescimento em número. As de mais de 30 kW fizeram `r pct(pq("dmw", "mais de 30 kW"))` do crescimento em potência.
+
+## O mesmo mapa, menos de quatro anos depois
+
+```{r}
+#| label: p2-relevo
+```
+
+```{r}
+#| label: fig-relevo
+#| echo: false
+#| fig-cap: "Unidades de autoconsumo por mil habitantes, por concelho, em janeiro de 2023 e em novembro de 2026. As alturas e as cores têm a mesma escala nos dois mapas."
+#| fig-alt: "Dois mapas em relevo de Portugal continental por concelho, com a mesma escala. O de janeiro de 2023 é baixo e claro. O de novembro de 2026 é alto e escuro em quase todo o país, menos em Lisboa e no Porto."
+guardar(p2_relevo(), "post2_1_relevo.jpg")
+```
+
+## Onde cresceu mais
+
+```{r}
+#| label: p2-mapa
+```
+
+```{r}
+#| label: fig-mapa
+#| echo: false
+#| fig-cap: "Aumento do número de unidades de autoconsumo por mil habitantes, por concelho."
+#| fig-alt: "Mapa dos concelhos do continente por aumento de unidades por mil habitantes. Óbidos tem o maior aumento, seguido de Ferreira do Zêzere e Santa Comba Dão. A Amadora e Lisboa têm os menores."
+guardar(p2_mapa(), "post2_2_mapa.png")
+```
+
+Em `r p2$max$concelho` a taxa passou de `r n_pt(p2$max$taxa_ini, 1)` para `r n_pt(p2$max$taxa_fim, 1)` unidades por mil habitantes. Na `r p2$min$concelho` passou de `r n_pt(p2$min$taxa_ini, 1)` para `r n_pt(p2$min$taxa_fim, 1)`.
+
+```{r}
+#| label: tbl-topo
+#| echo: false
+#| tbl-cap: "Os dez concelhos com maior aumento, de janeiro de 2023 a novembro de 2026. As taxas e o aumento são por mil habitantes."
+cresc |> slice_max(aumento, n = 10) |>
+  transmute(Concelho = concelho, Distrito = distrito, `Unidades, 2023` = n_pt(n_ini), `Unidades, 2026` = n_pt(n_fim),
+            `Taxa, 2023` = n_pt(taxa_ini, 1), `Taxa, 2026` = n_pt(taxa_fim, 1), Aumento = n_pt(aumento, 1)) |>
+  knitr::kable(align = c("l", "l", "r", "r", "r", "r", "r"))
+```
+
+## Pequenas e grandes
+
+```{r}
+#| label: codigo-p2-escaloes
+#| eval: false
+#| code: !expr knitr::knit_code$get("p2-escaloes")
+```
+
+```{r}
+#| label: fig-escaloes
+#| echo: false
+#| fig-cap: "Peso de cada escalão de potência no aumento do número de unidades e no aumento da potência."
+#| fig-alt: "Dois conjuntos de barras. No aumento do número de unidades, 82 % são unidades até 4 kW, 15 % de 4 a 30 kW e 3 % de mais de 30 kW. No aumento da potência, 18 %, 18 % e 64 %."
+guardar(p2_escaloes(), "post2_3_escaloes.png")
+```
+
+O número e a potência contam histórias diferentes. As unidades até 4 kW, um tamanho comum em habitações, são a maior parte do crescimento em número. As de mais de 30 kW são poucas, mas trouxeram `r n_pt(sum(contributo$dmw[contributo$grupo == "mais de 30 kW"]))` dos `r n_pt(sum(contributo$dmw))` MW que se somaram.
+
+## O ritmo mês a mês
+
+```{r}
+#| label: codigo-p2-mensal
+#| eval: false
+#| code: !expr knitr::knit_code$get("p2-mensal")
+```
+
+```{r}
+#| label: fig-mensal
+#| echo: false
+#| fig-cap: "Aumento líquido mensal do número de unidades de autoconsumo no continente."
+#| fig-alt: "Barras mensais de fevereiro de 2023 a novembro de 2026. O máximo é em outubro de 2023, com mais de 10 mil unidades, e o mínimo em fevereiro de 2026."
+guardar(p2_mensal(), "relatorio2_mensal.png")
+```
+
+O maior aumento foi em `r mes_ano(pico$data)`, com `r n_pt(pico$novas)` unidades, e o menor em `r mes_ano(vale$data)`, com `r n_pt(vale$novas)`. O portal não explica o pico de outubro de 2023, que pode ter uma causa administrativa. Os valores são líquidos: juntam as unidades que entraram e as que saíram.
+
+## Quem estava atrás está a apanhar os outros?
+
+```{r}
+#| label: p2-convergencia
+```
+
+```{r}
+#| label: fig-convergencia
+#| echo: false
+#| fig-cap: "Taxa de autoconsumo em janeiro de 2023 e multiplicação do número de unidades até novembro de 2026, por concelho."
+#| fig-alt: "Gráfico de dispersão dos 278 concelhos. A relação entre a taxa inicial e o crescimento é negativa e fraca. Alcoutim, Alfândega da Fé e Sousel partiram de taxas baixas e multiplicaram por mais de quatro. Lisboa e Amadora partiram das taxas mais baixas e só duplicaram."
+guardar(p2_convergencia(), "post2_4_convergencia.png")
+```
+
+A pergunta é a da convergência, com o autoconsumo no lugar do rendimento. Estimou-se, entre concelhos,
+
+$$
+\ln\left(\frac{n_{i,2026}}{n_{i,2023}}\right) = \alpha + \beta \ln\left(\text{taxa}_{i,2023}\right) + \varepsilon_i
+$$
+
+O coeficiente é `r n_pt(conv$beta, 3)` (erro-padrão de `r n_pt(conv$ep, 3)`), negativo como na convergência beta: em média, quem partiu atrás cresceu mais depressa. Mas a relação é fraca (R² de `r n_pt(conv$r2, 2)`), e a distância entre concelhos quase não mudou. O desvio-padrão do logaritmo da taxa passou de `r n_pt(p2$dp_ini, 3)` para `r n_pt(p2$dp_fim, 3)`. Lisboa e a Amadora, que partiram mais atrás, ficaram abaixo do que a reta prevê.
+
+Esta regressão descreve os concelhos. Não identifica nenhum efeito, e os erros-padrão não têm em conta a dependência espacial entre vizinhos.
+
+## Cuidados de leitura
+
+- **Concelhos, não freguesias.** Entre maio e setembro de 2026 a E-REDES passou os dados para as freguesias repostas pela Lei n.º 25-A/2025. Quem comparar freguesias de 2023 com freguesias de 2026 compara divisões diferentes. Os limites dos concelhos não mudaram.
+- **População fixa.** As taxas usam os residentes dos Censos 2021 nas duas datas, para que a mudança venha só do autoconsumo.
+- **Concelhos com muitas segundas casas.** Dividir por residentes sobe a taxa onde há muita habitação sazonal, como pode ser o caso de Óbidos.
+- **Outros distribuidores.** Nas freguesias servidas por outras entidades a E-REDES tem poucas unidades. Pesa mais em `r knitr::combine_words(peso_outros$concelho, and = " e ", oxford_comma = FALSE)`, onde essas freguesias juntam pelo menos `r pct(min(peso_outros$p))` dos residentes e a taxa do concelho fica abaixo da real.
+
+## Dados
+
+```{r}
+#| label: fontes
+#| echo: false
+#| results: asis
+fontes <- readr::read_csv("dados/fontes.csv", show_col_types = FALSE) |> filter(grepl("2", relatorios))
+cat(paste0("- ", fontes$citacao, collapse = "\n"))
+```
+
+O código, o registo da recolha e as tabelas tratadas estão no [repositório do projeto, no GitHub](https://github.com/tiagolafonso/economia-da-energia/tree/main/mapas-e-redes).

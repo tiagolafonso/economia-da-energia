@@ -223,20 +223,31 @@ eredes <- tibble::tribble(
   "20-caracterizacao-pes-contrato-ativo", "ultimo_mes",        "Pontos de entrega com contrato ativo, por freguesia (só o último mês)",
   "cadastro_iluminacao_publica",          "",                  "Luminárias de iluminação pública, por freguesia e tipo de lâmpada",
   "consumo-total-nacional",               "",                  "Consumo nacional de 15 em 15 minutos, por nível de tensão",
-  "3-consumos-faturados-por-municipio-ultimos-10-anos", "",    "Consumo mensal por freguesia e nível de tensão"
+  "3-consumos-faturados-por-municipio-ultimos-10-anos", "",    "Consumo mensal por freguesia e nível de tensão",
+  "21-contadores-de-energia",             "",                  "Contratos ativos com e sem contador inteligente, por mês e freguesia",
+  "dataset36_energia_injectada_rede",     "",                  "Energia renovável injetada na rede, por mês, concelho e nível de tensão",
+  "12-continuidade-de-servico-indicadores-gerais-de-continuidade-de-servico", "", "Número e duração das interrupções, por ano e concelho"
 )
 
+# Fora da E-REDES. `ficheiro` só se preenche quando o endereço não acaba no nome de um ficheiro.
+ine_api <- "https://www.ine.pt/ine/json_indicador/pindica.jsp?op=2&lang=PT&varcd="
 outros <- tibble::tribble(
-  ~fonte, ~conjunto, ~url, ~licenca, ~descricao,
+  ~fonte, ~conjunto, ~url, ~licenca, ~descricao, ~ficheiro,
   "DGT", "CAOP 2025, continente",
   "https://geo2.dgterritorio.gov.pt/caop/CAOP_Continente_2025-gpkg.zip", "CC BY 4.0",
-  "Limites oficiais de freguesias, concelhos e distritos",
+  "Limites oficiais de freguesias, concelhos e distritos", "",
   "INE", "BGRI 2021, continente",
   "https://mapas.ine.pt/download/filesGPG/2021/BGRI21_CONT.zip", "INE, reutilização com citação da fonte",
-  "Censos 2021 por subsecção estatística",
+  "Censos 2021 por subsecção estatística", "",
   "INE", "Grelha 1 km Censos 2021, continente",
   "https://mapas.ine.pt/download/filesGPG/2021grid/GRID1K21_CONT.zip", "INE, reutilização com citação da fonte",
-  "Censos 2021 por quadrícula de 1 km"
+  "Censos 2021 por quadrícula de 1 km", "",
+  "INE", "Indicador 0011526, Censos 2021",
+  paste0(ine_api, "0011526&Dim1=S7A2021"), "INE, reutilização com citação da fonte",
+  "Alojamentos de residência habitual por tipo de aquecimento mais usado", "ine_0011526_aquecimento_2021.json",
+  "INE", "Indicador 0006297, Censos 2011",
+  paste0(ine_api, "0006297&Dim1=S7A2011&Dim2=1"), "INE, reutilização com citação da fonte",
+  "Alojamentos de residência habitual por tipo de aquecimento e fonte de energia, continente", "ine_0006297_aquecimento_2011.json"
 )
 
 ler_registo <- function() {
@@ -299,7 +310,7 @@ for (i in seq_len(nrow(eredes))) {
 
 for (i in seq_len(nrow(outros))) {
   o <- outros[i, ]
-  descarregar(o$url, basename(o$url), o$fonte, o$conjunto, o$descricao, o$licenca)
+  descarregar(o$url, if (nzchar(o$ficheiro)) o$ficheiro else basename(o$url), o$fonte, o$conjunto, o$descricao, o$licenca)
 }
 
 message("Registo em ", ficheiro_registo)
@@ -315,6 +326,7 @@ suppressPackageStartupMessages({
   library(dplyr); library(tidyr); library(sf); library(terra); library(nanoparquet)
 })
 sf_use_s2(FALSE)
+options(scipen = 99)  # números por extenso nos CSV
 
 dir_brutos <- Sys.getenv("MAPAS_BRUTOS", "dados/brutos")
 dir_tratados <- "dados/tratados"
@@ -414,7 +426,7 @@ ve_freg <- ve |> filter(trimestre == ult_ve) |> summarise(ve_n = sum(n), .by = d
 # 5. Contratos ativos: servem para achar freguesias servidas por outros distribuidores ---
 cpe <- ler_eredes("20-caracterizacao-pes-contrato-ativo") |>
   transmute(dtmnfr = coddistritoconcelhofreguesia, tipo = tipo_de_instalacao, nivel = nivel_de_tensao, n = cpes)
-cpe_freg <- cpe |> summarise(cpe = sum(n), cpe_dom = sum(n[grepl("Dom", tipo)]), .by = dtmnfr)
+cpe_freg <- cpe |> summarise(cpe = sum(n), cpe_dom = sum(n[tipo == "Doméstico"]), .by = dtmnfr)
 
 # 6. Postes e postos de transformação -----------------------------------------------------
 postes <- ler_eredes("apoios-baixa-tensao")
@@ -439,22 +451,22 @@ ptd_freg <- ptd_tab |> filter(!is.na(dtmnfr)) |>
 
 # 7. Tabelas finais -----------------------------------------------------------------------
 # Em algumas freguesias do Norte e Centro a baixa tensão é de outro distribuidor (cooperativas
-# e outras entidades). Aí a E-REDES tem poucos contratos domésticos para as casas que existem,
-# e as taxas por habitante não têm leitura. Regra: menos de 0,4 contratos por alojamento.
+# e outras entidades). Aí a E-REDES tem poucos contratos para as casas que existem, e as taxas
+# por habitante não têm leitura. Regra: menos de 0,4 contratos, de qualquer tipo, por alojamento.
 tab_freg <- freguesias |> st_drop_geometry() |>
   left_join(pop_freg, by = "dtmnfr") |> left_join(upac_freg, by = "dtmnfr") |>
   left_join(ve_freg, by = "dtmnfr") |> left_join(cpe_freg, by = "dtmnfr") |>
   left_join(postes_freg, by = "dtmnfr") |> left_join(ptd_freg, by = "dtmnfr") |>
   mutate(across(pop:ptd_80, \(x) coalesce(x, 0)),
-         outro_distribuidor = cpe_dom / aloj < 0.4, area_km2 = round(area_km2, 4),
+         outro_distribuidor = cpe / aloj < 0.4, area_km2 = round(area_km2, 4),
          upac_kw = round(upac_kw, 2)) |>
-  select(-cpe) |> arrange(dtmnfr)
+  arrange(dtmnfr)
 message("Freguesias servidas por outro distribuidor: ", sum(tab_freg$outro_distribuidor))
 
 tab_conc <- concelhos |> st_drop_geometry() |> mutate(area_km2 = round(area_km2, 4)) |>
   left_join(tab_freg |>
               mutate(dtmn = substr(dtmnfr, 1, 4), pop_outro_distribuidor = if_else(outro_distribuidor, pop, 0)) |>
-              summarise(across(c(pop, aloj, edif, edif_baixos, familias, ve_n, cpe_dom, postes, ptd, ptd_80,
+              summarise(across(c(pop, aloj, edif, edif_baixos, familias, ve_n, cpe, cpe_dom, postes, ptd, ptd_80,
                                  pop_outro_distribuidor), sum),
                         .by = dtmn), by = "dtmn") |> arrange(dtmn)
 
@@ -589,6 +601,100 @@ f21 <- st_as_sf(f21)["dtmnfr21"] |> st_cast("MULTIPOLYGON", warn = FALSE)
 f21 <- rmapshaper::ms_simplify(f21, keep = 0.02, keep_shapes = TRUE) |> st_make_valid() |> st_set_precision(1)
 conferir("Limites: freguesias de 2021", nrow(f21), 2882)
 st_write(f21, limites, "freguesias_2021", quiet = TRUE)
+
+# 15. Contadores inteligentes -------------------------------------------------------------------
+# Contratos domésticos e não domésticos em baixa tensão normal, com e sem contador inteligente. Por
+# concelho em todos os meses e por freguesia só no último, porque os códigos mudaram em 2026.
+emi <- ler_eredes("21-contadores-de-energia") |>
+  transmute(data = as.Date(data), dtmn = coddistritoconcelho, dtmnfr = coddistritoconcelhofreguesia,
+            tem = inclui_emi == "Sim", n = cpes)
+ult_emi <- max(emi$data)
+contar_emi <- function(d, chave) d |> summarise(com = sum(n[tem]), sem = sum(n[!tem]), .by = all_of(chave)) |>
+  arrange(across(all_of(chave)))
+emi_conc_mes <- emi |> filter(dtmn %in% concelhos$dtmn) |> contar_emi(c("data", "dtmn"))
+emi_freg <- emi |> filter(data == ult_emi, dtmnfr %in% freguesias$dtmnfr) |> contar_emi("dtmnfr")
+btn <- cpe |> filter(nivel == "Baixa Tensão Normal", tipo %in% c("Doméstico", "Não Doméstico"))
+conferir("Contadores: concelhos com dados em todos os meses", nrow(emi_conc_mes), 278 * n_distinct(emi$data))
+conferir("Contadores no último mês: iguais aos contratos domésticos e não domésticos em BTN",
+         sum(emi$n[emi$data == ult_emi]), sum(btn$n), tolerancia = 100)
+conferir("Contadores no último mês em freguesias sem par na CAOP 2025",
+         sum(emi$n[emi$data == ult_emi]) - sum(emi_freg$com, emi_freg$sem), 0, tolerancia = 100)
+gravar(emi_conc_mes, "contadores_concelho_mes.csv"); gravar(emi_freg, "contadores_freguesia.csv")
+
+# 16. Aquecimento das casas (Censos 2021) ---------------------------------------------------------
+# Tipo de aquecimento usado com mais frequência em cada alojamento de residência habitual, nas
+# freguesias de 2021. Junta-se o consumo de inverno em baixa tensão (dezembro a fevereiro) face ao de
+# abril, maio e outubro, em kWh por dia. O índice é a mediana de cinco invernos.
+dias_do_mes <- function(ano, mes) c(31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)[mes] + (mes == 2 & ano %% 4 == 0)
+ler_ine <- function(ficheiro) {
+  x <- jsonlite::fromJSON(file.path(dir_brutos, ficheiro), simplifyVector = FALSE)[[1]]
+  bind_rows(lapply(x$Dados[[1]], \(l) as_tibble(l[!vapply(l, is.null, logical(1))]))) |> mutate(valor = as.numeric(valor))
+}
+tipos_aq <- c("T" = "total", "1" = "central", "2" = "lareira", "3" = "recuperador", "4" = "moveis", "5" = "fixos", "6" = "nenhum")
+aq <- ler_ine("ine_0011526_aquecimento_2021.json") |> filter(geocod %in% freg21$dtmnfr21) |>
+  transmute(dtmnfr21 = geocod, tipo = tipos_aq[dim_3], valor) |>
+  pivot_wider(names_from = tipo, values_from = valor, values_fill = 0) |> select(dtmnfr21, all_of(unname(tipos_aq)))
+estacoes <- mensal_bt |> filter(ano %in% 2020:2025, mes %in% c(12, 1, 2, 4, 5, 10)) |>
+  mutate(estacao = if_else(mes %in% c(12, 1, 2), "inverno", "meia"), inverno_de = if_else(mes == 12, ano + 1L, ano),
+         dias = dias_do_mes(ano, mes)) |> filter(inverno_de %in% 2021:2025)
+sazonal <- estacoes |> summarise(kwh = sum(kwh), .by = c(dtmnfr21, inverno_de, estacao, mes, dias)) |>
+  summarise(dia = sum(kwh) / sum(dias), .by = c(dtmnfr21, inverno_de, estacao)) |>
+  pivot_wider(names_from = estacao, values_from = dia)
+inverno <- sazonal |> summarise(kwh_dia_inverno = round(mean(inverno), 1), kwh_dia_meia = round(mean(meia), 1),
+                                indice_inverno = round(100 * median(inverno / meia), 4), .by = dtmnfr21)
+tab_aq <- tab_agosto |> select(dtmnfr21, freguesia, concelho, distrito, pop, outro_distribuidor) |>
+  left_join(aq, by = "dtmnfr21") |> left_join(inverno, by = "dtmnfr21") |> arrange(dtmnfr21)
+conferir("Aquecimento: alojamentos iguais aos de residência habitual da BGRI", sum(tab_aq$total), sum(freg21$habituais))
+conferir("Aquecimento: soma dos tipos igual ao total em todas as freguesias",
+         sum(rowSums(tab_aq[unname(tipos_aq[-1])]) != tab_aq$total), 0)
+gravar(tab_aq, "aquecimento_freguesia.csv")
+# Em 2011 os Censos perguntaram também a fonte de energia. Serve para saber o que ardia nas lareiras.
+aq11 <- ler_ine("ine_0006297_aquecimento_2011.json") |> filter(geocod == "1") |> transmute(aquecimento = dim_3_t, energia = dim_4_t, alojamentos = valor)
+gravar(aq11, "aquecimento_2011_continente.csv")
+
+# 17. Energia renovável injetada na rede e consumo, por concelho e mês -------------------------------
+# A injeção inclui a das centrais com bombagem. O consumo junta todos os níveis de tensão. A E-REDES
+# guarda numa categoria OUTROS, por distrito, o consumo que não pode mostrar por concelho.
+injetada <- ler_eredes("dataset36_energia_injectada_rede") |>
+  transmute(ano = as.integer(ano), mes = as.integer(mes), dtmn = con_code, rede = if_else(fonte == "REN", "transporte", "distribuicao"),
+            kwh = coalesce(energia_injetada, 0))
+anos_inj <- sort(unique(injetada$ano))
+mensal <- ler_eredes("3-consumos-faturados-por-municipio-ultimos-10-anos") |>
+  transmute(ano = as.integer(ano), mes = as.integer(mes), dtmn = coddistritoconcelho, distrito, kwh = energia_ativa_kwh) |>
+  filter(ano %in% anos_inj)
+energia <- mensal |> filter(dtmn %in% concelhos$dtmn) |> summarise(consumo = round(sum(kwh)), .by = c(ano, mes, dtmn)) |>
+  left_join(injetada |> summarise(kwh = round(sum(kwh)), .by = c(ano, mes, dtmn, rede)) |>
+              pivot_wider(names_from = rede, values_from = kwh, names_prefix = "injetada_"), by = c("ano", "mes", "dtmn")) |>
+  mutate(across(starts_with("injetada"), \(x) coalesce(x, 0))) |>
+  select(ano, mes, dtmn, injetada_distribuicao, injetada_transporte, consumo) |> arrange(ano, mes, dtmn)
+sem_concelho <- mensal |> filter(!dtmn %in% concelhos$dtmn) |> summarise(consumo = round(sum(kwh)), .by = c(ano, distrito)) |> arrange(ano, distrito)
+twh <- function(x) round(sum(x) / 1e9, 2)
+em_2025 <- filter(energia, ano == 2025)
+conferir("Energia e consumo: concelhos com dados em todos os meses", nrow(energia), 278 * 12 * length(anos_inj))
+conferir("Energia injetada fora dos concelhos (kWh)", sum(injetada$kwh) - sum(energia$injetada_distribuicao, energia$injetada_transporte), 0, tolerancia = 1e4)
+conferir("Energia injetada em 2025 (TWh; APREN, com dados da REN: renovável 36,95 e bombagem 4,08)",
+         twh(c(em_2025$injetada_distribuicao, em_2025$injetada_transporte)), 41.03, tolerancia = 3)
+conferir("Miranda do Douro, rede de transporte, 2025 (GWh; APREN: Miranda, Picote e Picote II, 2090)",
+         round(sum(em_2025$injetada_transporte[em_2025$dtmn == "0406"]) / 1e6), 2090, tolerancia = 2)
+conferir("Consumo de 2025 sem concelho atribuído (% do total)",
+         round(100 * sum(sem_concelho$consumo[sem_concelho$ano == 2025]) / sum(mensal$kwh[mensal$ano == 2025]), 2), 0, tolerancia = 2)
+gravar(energia, "energia_concelho_mes.csv"); gravar(sem_concelho, "consumo_sem_concelho.csv")
+
+# 18. Continuidade de serviço ------------------------------------------------------------------------
+# SAIDI: minutos por ano sem luz, em média, por cliente de baixa tensão. SAIFI: número de interrupções.
+# Contam as interrupções com mais de 3 minutos, previstas e acidentais. Os eventos que a ERSE
+# classifica como excecionais, como o apagão de 28 de abril de 2025, não entram.
+clientes_bt <- cpe |> filter(grepl("Baixa", nivel)) |> mutate(dtmn = substr(dtmnfr, 1, 4)) |>
+  summarise(contratos_bt = sum(n), .by = dtmn)
+continuidade <- ler_eredes("12-continuidade-de-servico-indicadores-gerais-de-continuidade-de-servico") |>
+  filter(zona_rqs == "Concelho") |>
+  transmute(ano = as.integer(ano), dtmn = codigo_concelho, saidi_bt = round(saidi_bt_min, 4), saifi_bt = round(saifi_bt_num, 4)) |>
+  left_join(clientes_bt, by = "dtmn") |> arrange(ano, dtmn)
+conferir("Continuidade: concelhos com dados em todos os anos", nrow(continuidade), 278 * n_distinct(continuidade$ano))
+c25 <- filter(continuidade, ano == 2025)
+conferir("SAIDI BT de 2025, média pelos contratos (minutos; ERSE, sem eventos excecionais: 87,83)",
+         round(weighted.mean(c25$saidi_bt, c25$contratos_bt), 2), 87.83, tolerancia = 1)
+gravar(continuidade, "continuidade_concelho_ano.csv")
 
 write.csv(bind_rows(validacao), "dados/validacao.csv", row.names = FALSE, fileEncoding = "UTF-8")
 if (!all(bind_rows(validacao)$ok)) stop("Há validações falhadas: ver dados/validacao.csv")
@@ -1848,4 +1954,505 @@ if (!isTRUE(getOption("knitr.in.progress"))) {
   guardar(p8_relevo(), "post8_2_relevo.jpg")
   guardar(p8_casas(), "post8_3_casas.png")
   guardar(p8_perfis(), "post8_4_perfis.png")
+}
+
+################################################################################################
+# Post 9: mais contratos de luz do que pessoas
+################################################################################################
+
+
+# p9-dados
+# Contratos domésticos ativos na E-REDES, em novembro de 2026, face aos residentes dos Censos 2021.
+# Os postes e os candeeiros são os dos relatórios 4 e 6.
+freg <- ler_tratado("freguesias.csv") |>
+  left_join(ler_tratado("luminarias_freguesia.csv") |> select(dtmnfr, lum), by = "dtmnfr") |>
+  mutate(lum = coalesce(lum, 0), razao = if_else(outro_distribuidor, NA, cpe_dom / pop),
+         mais = if_else(outro_distribuidor, NA, (postes > pop) + (lum > pop) + (cpe_dom > pop)))
+mapa_cont <- ler_limites("freguesias") |> left_join(freg, by = "dtmnfr")
+mapa_conc <- ler_limites("concelhos")
+# Contratos em baixa tensão normal, com e sem contador inteligente
+emi_mes <- ler_tratado("contadores_concelho_mes.csv") |> mutate(data = as.Date(data), antigo = sem / (com + sem))
+emi_freg <- ler_tratado("contadores_freguesia.csv") |> mutate(antigo = sem / (com + sem)) |>
+  left_join(select(freg, dtmnfr, freguesia, concelho), by = "dtmnfr")
+
+# p9-numeros
+servidas <- filter(freg, !outro_distribuidor)
+mais_cont <- filter(servidas, cpe_dom > pop)
+tres <- filter(servidas, mais == 3)
+conc_cont <- servidas |> mutate(dtmn = substr(dtmnfr, 1, 4)) |>
+  summarise(across(c(pop, familias, aloj, cpe_dom), sum), .by = c(dtmn, concelho)) |> mutate(razao = cpe_dom / pop)
+emi_pais <- emi_mes |> summarise(com = sum(com), sem = sum(sem), .by = data) |> arrange(data) |> mutate(p = com / (com + sem))
+p9 <- list(contratos = sum(servidas$cpe_dom), por_casa = sum(servidas$cpe_dom) / sum(servidas$aloj),
+           por_familia = sum(servidas$cpe_dom) / sum(servidas$familias), hab_por_contrato = sum(servidas$pop) / sum(servidas$cpe_dom),
+           n = nrow(mais_cont), pop = sum(mais_cont$pop) / sum(servidas$pop), area = sum(mais_cont$area_km2) / sum(servidas$area_km2),
+           tres = nrow(tres), pop_tres = sum(tres$pop), p_pop_tres = sum(tres$pop) / sum(servidas$pop),
+           area_tres = sum(tres$area_km2) / sum(servidas$area_km2), distritos_tres = count(tres, distrito, sort = TRUE),
+           rho_casas = cor(servidas$razao, servidas$aloj / servidas$pop, method = "spearman"),
+           topo = servidas |> filter(pop >= 100) |> slice_max(razao, n = 10), conc = filter(conc_cont, cpe_dom > pop) |> arrange(desc(razao)),
+           aldeia = filter(servidas, freguesia == "Piódão"), emi_ini = slice_head(emi_pais, n = 1), emi_fim = slice_tail(emi_pais, n = 1),
+           ultimas = slice_max(emi_freg, antigo, n = 3), sem_antigos = sum(emi_freg$sem == 0))
+
+# p9-aldeia
+# Um ponto por cada pessoa, contrato, poste ou candeeiro da freguesia. Os pontos dispõem-se em
+# espiral, com o ângulo de ouro, para que a área de cada círculo seja proporcional ao número.
+p9_aldeia <- function() {
+  a <- p9$aldeia
+  g <- tibble(grupo = 1:4, n = c(a$pop, a$cpe_dom, a$postes, a$lum),
+              nome = c("pessoas", "contratos domésticos\nde eletricidade", "postes de\nbaixa tensão", "candeeiros"),
+              tom = c("#5aa9ff", "#ff7ac6", "#aeb8c2", ouro), cx = c(1.3, 3.95, 1.3, 3.95), cy = c(4.32, 4.32, 1.60, 1.60))
+  p <- g |> reframe(i = seq_len(n), .by = c(grupo, tom, cx, cy)) |>
+    mutate(r = 0.0365 * sqrt(i - 0.5), t = i * pi * (3 - sqrt(5)), x = cx + r * cos(t), y = cy + r * sin(t))
+  ggplot(p, aes(x, y)) + geom_point(aes(colour = tom), size = 0.9, shape = 16) + scale_colour_identity() +
+    geom_text(data = g, aes(cx, cy - 1.0, label = n_pt(n)), family = letra_forte, size = 23 / .pt, colour = claro, vjust = 1) +
+    geom_text(data = g, aes(cx, cy - 1.34, label = nome), family = letra, size = 11 / .pt, colour = claro_2, vjust = 1, lineheight = 1.05) +
+    coord_fixed(xlim = c(0.05, 5.2), ylim = c(-0.1, 5.15), expand = FALSE) +
+    labs(title = paste0("O Piódão tem ", n_pt(a$pop), " pessoas\ne ", n_pt(a$cpe_dom), " contratos de luz"),
+         subtitle = "Cada ponto é uma pessoa, um contrato, um poste ou um candeeiro\nda freguesia do Piódão, no concelho de Arganil.",
+         caption = rodape("E-REDES (nov. e dez. 2026), INE (Censos 2021)", "Contratos ativos em instalações domésticas. Candeeiros: luminárias de iluminação pública.")) +
+    tema_noite()
+}
+
+# p9-mapa
+p9_mapa <- function() {
+  cortes <- c(0, 0.45, 0.6, 0.8, 1, 1.5, Inf)
+  nomes <- c("menos de 45", "45 a 60", "60 a 80", "80 a 100", "100 a 150", "150 ou mais")
+  cores <- c("#1f2736", "#2f3857", "#484f80", "#7470ad", "#ff6fbf", "#ffd0ea")
+  mapa_cont |> mutate(classe = cut(razao, cortes, nomes, include.lowest = TRUE)) |>
+    ggplot() + geom_sf(aes(fill = classe), colour = NA) +
+    geom_sf(data = mapa_conc, fill = NA, colour = noite, linewidth = 0.12) +
+    scale_fill_manual(values = setNames(cores, nomes), na.value = "#4a4a4a", drop = FALSE, name = "Contratos por\n100 habitantes",
+                      labels = \(x) ifelse(is.na(x), "outro distribuidor", x),
+                      guide = guide_legend(keyheight = unit(12, "pt"), keywidth = unit(14, "pt"))) +
+    coord_sf(xlim = c(-268000, 312000), ylim = c(-301000, 277000), expand = FALSE, datum = NA) +
+    labs(title = paste0("Em ", n_pt(p9$n), " freguesias há mais\ncontratos de luz do que pessoas"),
+         subtitle = paste0("A cor-de-rosa, as freguesias com mais de um contrato doméstico por\nhabitante. São ", pct(p9$area),
+                           " do território e ", pct(p9$pop, 1), " da população."),
+         caption = rodape("E-REDES (contratos ativos, nov. 2026), INE (Censos 2021), DGT (CAOP 2025)")) +
+    tema_noite() + theme(legend.position = "inside", legend.position.inside = c(1, 0.02), legend.justification = c(1, 0))
+}
+
+# p9-tres
+# Em quantas destas três contas a freguesia tem mais do que residentes: postes, candeeiros, contratos
+p9_tres <- function() {
+  nomes <- c("nenhuma", "uma", "duas", "as três")
+  cores <- c("#1d2630", "#3b5165", "#7d9db3", ouro)
+  mapa_cont |> mutate(classe = factor(nomes[mais + 1], nomes)) |>
+    ggplot() + geom_sf(aes(fill = classe), colour = NA) +
+    geom_sf(data = mapa_conc, fill = NA, colour = noite, linewidth = 0.12) +
+    scale_fill_manual(values = setNames(cores, nomes), na.value = "#4a4a4a", drop = FALSE, name = "Mais do que\npessoas em",
+                      labels = \(x) ifelse(is.na(x), "outro distribuidor", x),
+                      guide = guide_legend(keyheight = unit(12, "pt"), keywidth = unit(14, "pt"))) +
+    coord_sf(xlim = c(-268000, 312000), ylim = c(-301000, 277000), expand = FALSE, datum = NA) +
+    labs(title = "Onde a rede elétrica\né maior do que a aldeia",
+         subtitle = paste0("Três contas: postes, candeeiros e contratos domésticos. A amarelo, as\n", n_pt(p9$tres),
+                           " freguesias que têm mais de cada um deles do que residentes."),
+         caption = rodape("E-REDES (postes, iluminação pública e contratos, nov. e dez. 2026),\nINE (Censos 2021), DGT (CAOP 2025)")) +
+    tema_noite() + theme(legend.position = "inside", legend.position.inside = c(1, 0.02), legend.justification = c(1, 0))
+}
+
+# p9-contadores
+p9_contadores <- function() {
+  quando <- as.Date(c("2022-06-01", "2023-06-01", "2024-06-01", format(p9$emi_fim$data)))
+  faltam <- emi_pais$sem[match(quando, emi_pais$data)]
+  rotulo <- paste0(c("junho de 2022", "junho de 2023", "junho de 2024", "nov. de 2026"), "\n", n_pt(faltam))
+  cortes <- c(-1, 0.01, 0.10, 0.25, 0.40, 0.55, 1)
+  nomes <- c("até 1 %", "1 a 10 %", "10 a 25 %", "25 a 40 %", "40 a 55 %", "mais de 55 %")
+  cores <- c("#222b38", "#3f3560", "#73438c", "#b1509f", "#ec6fb2", "#ffc3dc")
+  d <- emi_mes |> filter(data %in% quando) |>
+    mutate(painel = factor(rotulo[match(data, quando)], rotulo), classe = cut(antigo, cortes, nomes))
+  mapas <- mapa_conc |> inner_join(d, by = "dtmn", relationship = "one-to-many") |>
+    ggplot() + geom_sf(aes(fill = classe), colour = noite, linewidth = 0.08) + facet_wrap(~painel, nrow = 1) +
+    scale_fill_manual(values = setNames(cores, nomes), drop = FALSE, name = "Parte dos contratos com contador antigo, por concelho",
+                      guide = guide_legend(nrow = 1, title.position = "top", label.position = "bottom", keyheight = unit(8, "pt"), keywidth = unit(50, "pt"))) +
+    coord_sf(datum = NA, expand = FALSE) + tema_noite() +
+    theme(strip.text = element_text(family = letra_forte, size = 10.5, colour = claro, hjust = 0.5, lineheight = 1.15, margin = margin(b = 6)),
+          legend.position = "bottom", legend.key.spacing.x = unit(3, "pt"), legend.margin = margin(t = 6), plot.margin = margin(0, 0, 0, 0))
+  linha <- ggplot(emi_pais, aes(data, sem / 1e6)) +
+    geom_area(fill = "#3f3560") + geom_line(colour = "#ec6fb2", linewidth = 0.9) +
+    geom_point(data = filter(emi_pais, data %in% quando), colour = "#ffc3dc", size = 2.2) +
+    annotate("text", x = as.Date("2023-09-15"), y = 1.62, label = "Milhões de contratos sem contador inteligente", family = letra, size = 9.5 / .pt, hjust = 0, colour = claro) +
+    scale_x_date(breaks = as.Date(paste0(2023:2026, "-01-01")), date_labels = "%Y", expand = expansion(add = c(20, 20))) +
+    scale_y_continuous(breaks = 0:2, limits = c(0, 2.2), expand = expansion(0)) + labs(x = NULL, y = NULL) +
+    tema_noite_grafico() + theme(panel.grid.major.x = element_blank(), plot.margin = margin(12, 4, 0, 0))
+  mapas / linha + plot_layout(heights = c(2.35, 1)) +
+    plot_annotation(title = "O contador antigo\nestá quase extinto",
+                    subtitle = paste0("Em junho de 2022, ", pct(1 - p9$emi_ini$p), " dos contratos não tinham contador\ninteligente. Em novembro de 2026 são ", pct(1 - p9$emi_fim$p, 1), "."),
+                    caption = rodape("E-REDES (contratos por tipo de contador), DGT (CAOP 2025)", "Contratos domésticos e não domésticos em baixa tensão normal."), theme = tema_noite())
+}
+
+# p9-gravar
+if (!isTRUE(getOption("knitr.in.progress"))) {
+  guardar(p9_aldeia(), "post9_1_piodao.png")
+  guardar(p9_mapa(), "post9_2_mais_contratos_do_que_pessoas.png")
+  guardar(p9_tres(), "post9_3_postes_candeeiros_contratos.png")
+  guardar(p9_contadores(), "post9_4_contadores.png")
+}
+
+################################################################################################
+# Post 10: onde a casa se aquece à lareira
+################################################################################################
+
+
+# p10-dados
+# Censos 2021: o aquecimento que cada alojamento de residência habitual usa com mais frequência. A
+# lareira junta a aberta e a que tem recuperador de calor. Os Censos não dizem o que se queima nela.
+tipos <- c(lar = "lareira", central = "aquecimento central", moveis = "aparelhos móveis", fixos = "aparelhos fixos", nenhum = "nenhum")
+aq <- ler_tratado("aquecimento_freguesia.csv") |>
+  mutate(dtmn = substr(dtmnfr21, 1, 4), lar = lareira + recuperador, p_lar = lar / total, p_nenhum = nenhum / total)
+aq$principal <- names(tipos)[max.col(as.matrix(aq[names(tipos)]), ties.method = "first")]
+mapa_aq <- ler_limites("freguesias_2021") |> left_join(aq, by = "dtmnfr21")
+linhas_aq <- mapa_aq |> group_by(dtmn) |> summarise(.groups = "drop")
+aq11 <- ler_tratado("aquecimento_2011_continente.csv")
+
+# p10-numeros
+soma_aq <- colSums(aq[c("total", names(tipos))])
+conc_aq <- aq |> summarise(across(all_of(c("pop", "total", names(tipos))), sum), .by = c(dtmn, concelho)) |>
+  mutate(across(all_of(names(tipos)), \(x) x / total))
+por_tipo <- aq |> filter(!outro_distribuidor) |>
+  summarise(freguesias = n(), pop = sum(pop), sobe = sum(kwh_dia_inverno) / sum(kwh_dia_meia) - 1, mediana = median(indice_inverno) / 100 - 1,
+            q1 = quantile(indice_inverno, 0.25) / 100 - 1, q3 = quantile(indice_inverno, 0.75) / 100 - 1, .by = principal) |> filter(freguesias > 10)
+queima <- aq11 |> filter(grepl("lareira|recuperador", aquecimento)) |>
+  summarise(lenha = sum(alojamentos[grepl("Madeira", energia)]), total = sum(alojamentos[energia == "Total"]))
+p10 <- list(casas = soma_aq[["total"]], partes = soma_aq[names(tipos)] / soma_aq[["total"]],
+            maioria = sum(aq$p_lar > 0.5), pop_maioria = sum(aq$pop[aq$p_lar > 0.5]) / sum(aq$pop),
+            principal = count(aq, principal, wt = NULL) |> left_join(summarise(aq, pop = sum(pop), .by = principal), by = "principal") |> mutate(p_pop = pop / sum(pop)),
+            mais_lar = slice_max(conc_aq, lar, n = 10), menos_lar = slice_min(conc_aq, lar, n = 10), mais_nada = slice_max(conc_aq, nenhum, n = 10),
+            freg_lar = aq |> filter(total >= 50) |> slice_max(p_lar, n = 3), lenha_2011 = queima$lenha / queima$total,
+            nenhum_2011 = aq11$alojamentos[aq11$aquecimento == "Nenhum" & aq11$energia == "Total"] / aq11$alojamentos[aq11$aquecimento == "Total" & aq11$energia == "Total"],
+            sobe = sum(aq$kwh_dia_inverno, na.rm = TRUE) / sum(aq$kwh_dia_meia, na.rm = TRUE) - 1)
+
+# p10-relevo
+# Altura e cor: parte das casas que se aquecem sobretudo à lareira, por freguesia
+cortes_lar <- c(0, 0.10, 0.20, 0.35, 0.50, 0.65, 1)
+nomes_lar <- c("até 10 %", "10 a 20 %", "20 a 35 %", "35 a 50 %", "50 a 65 %", "mais de 65 %")
+cores_lar <- c("#2b2024", "#56261f", "#8c351a", "#c64e14", "#f98a2b", "#ffd27a")
+fazer_relevo_p10 <- function(ficheiro = "figuras/_relevo_post10.png", ...) {
+  tv <- terra::vect(mapa_aq)
+  molde <- terra::rast(terra::ext(tv) + 1000, resolution = 500, crs = "EPSG:3763")
+  dentro <- !is.na(matriz_mapa(terra::rasterize(tv, molde)))
+  s <- matriz_mapa(terra::rasterize(tv, molde, "p_lar"))
+  k <- matrix(cores_lar[cut(s, cortes_lar, labels = FALSE, include.lowest = TRUE)], nrow(s))
+  z <- s; z[is.na(z)] <- 0; z <- z + 0.03; z[!dentro] <- NA; k[!dentro] <- NA
+  relevo_3d(aparar(z, dentro), aparar(k, dentro), ficheiro, exagero = 110, theta = -12, phi = 42, zoom = 0.86,
+            luz_int = 260, ambiente = "#5f5f5f", ...)
+}
+p10_relevo <- function(ficheiro = "figuras/_relevo_post10.png") {
+  leg <- tibble(nome = nomes_lar, cor = cores_lar, x = 0.035 + 0.158 * (0:5))
+  tela_3d(ficheiro, noite, sobe = 0.004) +
+    texto(0.035, 0.972, "Onde a casa ainda\nse aquece à lareira", 22, claro, letra_forte, entre = 1) +
+    texto(0.035, 0.862, "Quanto mais alto e mais aceso, mais casas têm na lareira, aberta ou com\nrecuperador de calor, o aquecimento que mais usam.", 10.5, claro_2, entre = 1.15) +
+    texto(0.035, 0.158, "Casas que se aquecem sobretudo à lareira, por freguesia", 10, claro, letra_forte) +
+    annotate("rect", xmin = leg$x, xmax = leg$x + 0.150, ymin = 0.118, ymax = 0.132, fill = leg$cor) +
+    texto(leg$x, 0.110, leg$nome, 9, claro_2) +
+    texto(0.035, 0.074, rodape("INE (Censos 2021), DGT (CAOP 2025)", "Alojamentos de residência habitual."), 8, claro_2, entre = 1.25)
+}
+
+# p10-principal
+cores_aq <- c(lar = "#f26b21", central = "#8f7be8", moveis = "#35a7a0", fixos = "#6b5d52", nenhum = "#c9ced6")
+p10_principal <- function() {
+  nomes <- c("lareira", "aquecimento central", "aparelhos móveis", "não usa nenhum")
+  mapa_aq |> mutate(classe = factor(principal, c("lar", "central", "moveis", "nenhum"), nomes)) |>
+    ggplot() + geom_sf(aes(fill = classe), colour = NA) +
+    geom_sf(data = linhas_aq, fill = NA, colour = noite, linewidth = 0.12) +
+    scale_fill_manual(values = setNames(cores_aq[c("lar", "central", "moveis", "nenhum")], nomes), na.value = cores_aq[["fixos"]], breaks = nomes, name = "O mais usado",
+                      guide = guide_legend(keyheight = unit(12, "pt"), keywidth = unit(14, "pt"))) +
+    coord_sf(xlim = c(-268000, 312000), ylim = c(-301000, 277000), expand = FALSE, datum = NA) +
+    labs(title = "O que aquece a casa\nem cada freguesia",
+         subtitle = paste0("O aquecimento mais usado em cada freguesia. No conjunto do continente,\n", pct(p10$partes[["nenhum"]]),
+                           " das casas não usam nenhum e ", pct(p10$partes[["lar"]]), " usam sobretudo a lareira."),
+         caption = rodape("INE (Censos 2021), DGT (CAOP 2025)", "Lareira aberta ou com recuperador de calor. Aparelhos móveis: aquecedores elétricos, a gás e outros.")) +
+    tema_noite() + theme(legend.position = "inside", legend.position.inside = c(1, 0.02), legend.justification = c(1, 0))
+}
+
+# p10-concelhos
+p10_concelhos <- function() {
+  quais <- c("Pampilhosa da Serra", "Penamacor", "Vinhais", "Covilhã", "Vila Nova de Paiva", "Bragança", "Campo Maior", "Peniche", "Porto", "Lisboa")
+  d <- conc_aq |> filter(concelho %in% quais) |> pivot_longer(all_of(names(tipos)), names_to = "tipo", values_to = "p") |>
+    mutate(meio = cumsum(p) - p / 2, .by = concelho) |> mutate(concelho = factor(concelho, rev(quais)), tipo = factor(tipo, rev(names(tipos))))
+  ggplot(d, aes(p, concelho, fill = tipo)) + geom_col(width = 0.7, colour = noite, linewidth = 0.5) +
+    geom_text(data = filter(d, p >= 0.1), aes(meio, concelho, label = n_pt(100 * p)), family = letra_forte, size = 10 / .pt, colour = noite) +
+    scale_fill_manual(values = cores_aq, breaks = names(tipos), labels = c("lareira", "central", "aparelhos móveis", "aparelhos fixos", "nenhum"), name = NULL,
+                      guide = guide_legend(nrow = 1, keyheight = unit(9, "pt"), keywidth = unit(11, "pt"))) +
+    scale_x_continuous(expand = expansion(0), labels = NULL, breaks = NULL) +
+    labs(title = "Da lareira da serra\nao «não uso nada» da costa",
+         subtitle = "Aquecimento que cada casa usa com mais frequência, em dez concelhos.\nPercentagem dos alojamentos de residência habitual.",
+         x = NULL, y = NULL, caption = rodape("INE (Censos 2021)", "Lareira aberta ou com recuperador de calor. Só se escrevem os valores a partir de 10 %.")) +
+    tema_noite_grafico() + theme(panel.grid.major = element_blank(), axis.text.y = element_text(size = 11, colour = claro, hjust = 1, margin = margin(r = 6)),
+                                 legend.position = "top", legend.justification = 0, legend.location = "plot", legend.key.spacing.x = unit(7, "pt"), legend.margin = margin(b = 4))
+}
+
+# p10-inverno
+p10_inverno <- function() {
+  nomes <- c(central = "aquecimento\ncentral", moveis = "aparelhos\nmóveis", lar = "lareira", nenhum = "nenhum")
+  d <- por_tipo |> mutate(nome = factor(nomes[principal], rev(nomes)))
+  ggplot(d, aes(sobe, nome)) +
+    geom_segment(aes(x = q1, xend = q3, yend = nome, colour = principal), linewidth = 5, alpha = 0.38, lineend = "round") +
+    geom_point(aes(colour = principal), size = 5) +
+    geom_text(aes(label = paste0("+", pct(sobe))), family = letra_forte, size = 14 / .pt, vjust = -1.15, colour = claro) +
+    scale_colour_manual(values = cores_aq, guide = "none") +
+    scale_x_continuous(breaks = c(0.1, 0.2, 0.3), labels = \(x) paste0("+", pct(x)), limits = c(0.1, 0.36), expand = expansion(0)) +
+    scale_y_discrete(expand = expansion(add = c(0.6, 0.8))) +
+    labs(title = "E a eletricidade, quanto\nsobe no inverno?",
+         subtitle = "Subida do consumo em baixa tensão no inverno, conforme o aquecimento\nmais usado na freguesia.",
+         x = "Dezembro a fevereiro face a abril, maio e outubro", y = NULL,
+         caption = rodape("E-REDES (consumos mensais), INE (Censos 2021)", "Ponto: conjunto do grupo. Barra: metade central das freguesias. Invernos de 2021 a 2025.")) +
+    tema_noite_grafico() + theme(panel.grid.major.y = element_blank(), axis.text.y = element_text(size = 11, colour = claro, hjust = 1, lineheight = 1.05, margin = margin(r = 8)))
+}
+
+# p10-mapa-nenhum
+p10_mapa_nenhum <- function() {
+  cortes <- c(0, 0.10, 0.20, 0.30, 0.40, 1)
+  nomes <- c("até 10 %", "10 a 20 %", "20 a 30 %", "30 a 40 %", "mais de 40 %")
+  cores <- c("#1f2a36", "#36506a", "#5f86a8", "#9fc0db", "#eaf3fb")
+  mapa_aq |> mutate(classe = cut(p_nenhum, cortes, nomes, include.lowest = TRUE)) |>
+    ggplot() + geom_sf(aes(fill = classe), colour = NA) +
+    geom_sf(data = linhas_aq, fill = NA, colour = noite, linewidth = 0.12) +
+    scale_fill_manual(values = setNames(cores, nomes), drop = FALSE, name = "Casas que não usam\naquecimento",
+                      guide = guide_legend(keyheight = unit(12, "pt"), keywidth = unit(14, "pt"))) +
+    coord_sf(xlim = c(-268000, 312000), ylim = c(-301000, 277000), expand = FALSE, datum = NA) +
+    labs(title = "Onde a casa\nnão se aquece",
+         subtitle = paste0("Casas de residência habitual sem nenhum aquecimento, por freguesia.\nNo conjunto do continente são ", pct(p10$partes[["nenhum"]]), "."),
+         caption = rodape("INE (Censos 2021), DGT (CAOP 2025)")) +
+    tema_noite() + theme(legend.position = "inside", legend.position.inside = c(1, 0.02), legend.justification = c(1, 0))
+}
+
+# p10-gravar
+if (!isTRUE(getOption("knitr.in.progress"))) {
+  if (!file.exists("figuras/_relevo_post10.png") || Sys.getenv("MAPAS_REFAZER_3D") == "sim") fazer_relevo_p10()
+  guardar(p10_relevo(), "post10_1_relevo.jpg")
+  guardar(p10_principal(), "post10_2_aquecimento_mais_usado.png")
+  guardar(p10_concelhos(), "post10_3_dez_concelhos.png")
+  guardar(p10_inverno(), "post10_4_inverno.png")
+  guardar(p10_mapa_nenhum(), "relatorio10_mapa_sem_aquecimento.png")
+}
+
+################################################################################################
+# Post 11: concelhos que injetam mais do que consomem
+################################################################################################
+
+
+# p11-dados
+# Energia renovável injetada na rede de distribuição (E-REDES) e na de transporte (REN) e consumo em
+# todos os níveis de tensão, por concelho. A injeção inclui a das centrais com bombagem.
+conc <- ler_tratado("concelhos.csv") |> select(dtmn, concelho, distrito, area_km2, pop)
+energia <- ler_tratado("energia_concelho_mes.csv") |> mutate(injetada = injetada_distribuicao + injetada_transporte)
+por_ano <- energia |> summarise(across(c(injetada, injetada_distribuicao, consumo), sum), .by = c(ano, dtmn)) |>
+  left_join(conc, by = "dtmn") |> mutate(razao = injetada / consumo)
+e25 <- filter(por_ano, ano == 2025)
+mapa_e25 <- ler_limites("concelhos") |> left_join(e25, by = "dtmn")
+# Concelhos com grandes centrais reversíveis (lista das áreas de balanço da ERSE e anuário da APREN)
+com_bombagem <- c("Ribeira de Pena", "Vieira do Minho", "Montalegre", "Terras de Bouro", "Carrazeda de Ansiães",
+                  "Torre de Moncorvo", "Marco de Canaveses", "Penacova", "Moura")
+
+# p11-numeros
+mais25 <- filter(e25, injetada > consumo)
+trio <- filter(e25, concelho %in% c("Miranda do Douro", "Mogadouro", "Cinfães")) |> arrange(desc(injetada))
+duo <- filter(e25, concelho %in% c("Lisboa", "Porto")) |> arrange(desc(consumo))
+gwh <- function(x, casas = 0) n_pt(x / 1e6, casas)
+p11 <- list(n = nrow(mais25), area = sum(mais25$area_km2) / sum(e25$area_km2), pop = sum(mais25$pop) / sum(e25$pop),
+            injetada = sum(e25$injetada) / 1e9, consumo = sum(e25$consumo) / 1e9, trio = sum(trio$injetada), duo = sum(duo$consumo),
+            pop_trio = sum(trio$pop), pop_duo = sum(duo$pop), topo = slice_max(e25, razao, n = 12) |> mutate(dias = 365 / razao),
+            fundo = slice_min(e25, razao, n = 5), dez_mais = slice_max(e25, injetada, n = 10))
+p11$parte_dez <- sum(p11$dez_mais$injetada) / sum(e25$injetada)
+
+# p11-relevo
+cortes_r <- c(0, 0.1, 0.5, 1, 3, 10, Inf)
+nomes_r <- c("menos de 10 %", "10 a 50 %", "50 a 100 %", "1 a 3 vezes", "3 a 10 vezes", "mais de 10 vezes")
+cores_r <- c("#26323f", "#3f566b", "#6d8ba3", "#c9861a", "#ffb52e", "#ffe7a3")
+# Altura: energia injetada em 2025. Cor: quanto isso é do consumo do concelho, em tons mais vivos do
+# que os da legenda, para compensar a luz da imagem em 3D.
+fazer_relevo_p11 <- function(ficheiro = "figuras/_relevo_post11.png", ...) {
+  tv <- terra::vect(mapa_e25)
+  molde <- terra::rast(terra::ext(tv) + 1000, resolution = 500, crs = "EPSG:3763")
+  dentro <- !is.na(matriz_mapa(terra::rasterize(tv, molde)))
+  z <- matriz_mapa(terra::rasterize(tv, molde, "injetada")) / 1e6
+  k <- matrix(c("#1d2a36", "#33495e", "#587791", "#d47c00", "#ffa200", "#ffd84d")[cut(matriz_mapa(terra::rasterize(tv, molde, "razao")), cortes_r, labels = FALSE, include.lowest = TRUE)], nrow(z))
+  z <- z + 12; z[!dentro] <- NA; k[!dentro] <- NA
+  relevo_3d(aparar(z, dentro), aparar(k, dentro), ficheiro, exagero = 330, theta = -14, phi = 38, zoom = 0.90,
+            luz_int = 250, ambiente = "#5a5a5a", ...)
+}
+p11_relevo <- function(ficheiro = "figuras/_relevo_post11.png") {
+  leg <- tibble(nome = nomes_r, cor = cores_r, x = 0.035 + 0.158 * (0:5))
+  nota <- function(nome) paste0(nome, "\n", gwh(e25$injetada[e25$concelho == nome]), " GWh")
+  tela_3d(ficheiro, noite, sobe = 0.0) +
+    texto(c(0.342, 0.300, 0.285), c(0.775, 0.553, 0.372), c(nota("Vieira do Minho"), nota("Figueira da Foz"), nota("Lisboa")), 9, claro, letra_forte, h = 1) +
+    texto(c(0.648, 0.452), c(0.767, 0.728), c(nota("Miranda do Douro"), sub(" de ", "\nde ", nota("Ribeira de Pena"))), 9, claro, letra_forte) +
+    texto(0.035, 0.972, "A eletricidade renovável\nnasce longe das cidades", 22, claro, letra_forte, entre = 1) +
+    texto(0.035, 0.862, "Cada torre é a energia renovável que um concelho injetou na rede em 2025.\nA amarelo, os que injetaram mais do que consumiram.", 10.5, claro_2, entre = 1.15) +
+    texto(0.035, 0.158, "Energia injetada, face ao consumo do concelho", 10, claro, letra_forte) +
+    annotate("rect", xmin = leg$x, xmax = leg$x + 0.150, ymin = 0.118, ymax = 0.132, fill = leg$cor) +
+    texto(leg$x, 0.110, leg$nome, 8.5, claro_2) +
+    texto(0.035, 0.074, rodape("E-REDES (energia injetada e consumos, com dados da REN), DGT (CAOP 2025)", "Inclui a energia das centrais com bombagem."), 8, claro_2, entre = 1.25)
+}
+
+# p11-comparar
+p11_comparar <- function() {
+  d <- bind_rows(trio |> transmute(coluna = 1, concelho, v = injetada / 1e6), duo |> transmute(coluna = 2, concelho, v = consumo / 1e6)) |>
+    mutate(topo = cumsum(v), base = topo - v, .by = coluna)
+  tons <- c("Miranda do Douro" = "#ffb52e", "Cinfães" = "#e89a1f", "Mogadouro" = "#c9861a", Lisboa = "#6fb1e8", Porto = "#4b86b8")
+  cab <- tibble(coluna = 1:2, y = c(p11$trio, p11$duo) / 1e6, total = paste0(gwh(c(p11$trio, p11$duo)), " GWh"),
+                nota = c(paste0("injetados na rede por três\nconcelhos com ", n_pt(p11$pop_trio), " habitantes"), paste0("consumidos em Lisboa e no\nPorto, com ", n_pt(p11$pop_duo), " habitantes")))
+  ggplot(d) + geom_rect(aes(xmin = coluna - 0.36, xmax = coluna + 0.36, ymin = base, ymax = topo, fill = concelho), colour = noite, linewidth = 1) +
+    geom_text(aes(coluna, (base + topo) / 2, label = paste0(concelho, "\n", n_pt(v))), family = letra_forte, size = 12.5 / .pt, colour = noite, lineheight = 1.05) +
+    geom_text(data = cab, aes(coluna, y + 1010, label = total), family = letra_forte, size = 19 / .pt, colour = claro, vjust = 1) +
+    geom_text(data = cab, aes(coluna, y + 640, label = nota), family = letra, size = 10.5 / .pt, colour = claro_2, vjust = 1, lineheight = 1.1) +
+    scale_fill_manual(values = tons, guide = "none") + scale_x_continuous(limits = c(0.55, 2.45), expand = expansion(0)) +
+    scale_y_continuous(limits = c(0, 6100), expand = expansion(0)) +
+    labs(title = "Três concelhos injetam mais\ndo que Lisboa e Porto gastam",
+         subtitle = "Eletricidade renovável injetada na rede e eletricidade consumida em 2025.",
+         caption = rodape("E-REDES (energia injetada e consumos, com dados da REN), INE (Censos 2021)", "As grandes barragens destes três concelhos não têm bombagem.")) + tema_noite()
+}
+
+# p11-mapa
+p11_mapa <- function() {
+  mapa_e25 |> mutate(classe = cut(razao, cortes_r, nomes_r, include.lowest = TRUE)) |>
+    ggplot() + geom_sf(aes(fill = classe), colour = noite, linewidth = 0.15) +
+    scale_fill_manual(values = setNames(cores_r, nomes_r), drop = FALSE, name = "Energia injetada\nface ao consumo",
+                      guide = guide_legend(keyheight = unit(12, "pt"), keywidth = unit(14, "pt"))) +
+    coord_sf(xlim = c(-268000, 312000), ylim = c(-301000, 277000), expand = FALSE, datum = NA) +
+    labs(title = paste0(n_pt(p11$n), " concelhos injetam mais\neletricidade do que consomem"),
+         subtitle = paste0("Eletricidade renovável injetada na rede em 2025, face ao consumo.\nA amarelo, mais do que o consumo: ", pct(p11$area), " do território, ", pct(p11$pop), " das pessoas."),
+         caption = rodape("E-REDES (energia injetada e consumos, com dados da REN), DGT (CAOP 2025)", "Conta anual: a energia não é injetada à hora a que é consumida.")) +
+    tema_noite() + theme(legend.position = "inside", legend.position.inside = c(1, 0.02), legend.justification = c(1, 0))
+}
+
+# p11-dias
+p11_dias <- function() {
+  d <- p11$topo |> mutate(nome = paste0(concelho, if_else(concelho %in% com_bombagem, "*", "")), nome = forcats::fct_reorder(nome, -dias))
+  ggplot(d, aes(dias, nome)) +
+    geom_segment(aes(x = 0, xend = dias, yend = nome), colour = "#6b4d17", linewidth = 2.2, lineend = "round") + geom_point(colour = "#ffb52e", size = 4.4) +
+    geom_text(aes(label = n_pt(dias, 1)), family = letra_forte, size = 12 / .pt, hjust = -0.55, colour = claro) +
+    scale_x_continuous(limits = c(0, 16), expand = expansion(c(0.01, 0)), labels = NULL, breaks = NULL) +
+    labs(title = "Quantos dias chegam\npara um ano de consumo",
+         subtitle = "Dias de injeção de eletricidade renovável, ao ritmo médio de 2025, que\nigualam o consumo do concelho no ano inteiro.",
+         x = NULL, y = NULL, caption = rodape("E-REDES (energia injetada e consumos, com dados da REN), ERSE, APREN", "* Tem central com bombagem, que também gasta eletricidade a elevar a água.")) +
+    tema_noite_grafico() + theme(panel.grid.major = element_blank(), axis.text.y = element_text(size = 11, colour = claro, hjust = 1, margin = margin(r = 6)))
+}
+
+# p11-robustez
+# Outros anos, só a rede de distribuição, e o pior caso para o consumo que a E-REDES não atribui a
+# nenhum concelho: somar a cada concelho todo o consumo por atribuir do seu distrito.
+sem_conc <- ler_tratado("consumo_sem_concelho.csv")
+p11$por_ano <- por_ano |> summarise(n = sum(injetada > consumo), injetada = sum(injetada) / 1e9, consumo = sum(consumo) / 1e9, .by = ano) |> arrange(ano)
+p11$sempre <- por_ano |> summarise(k = sum(injetada > consumo), .by = dtmn) |> filter(k == n_distinct(por_ano$ano)) |> nrow()
+p11$so_distribuicao <- sum(e25$injetada_distribuicao > e25$consumo)
+p11$pior_caso <- e25 |> left_join(sem_conc |> filter(ano == 2025) |> select(distrito, por_atribuir = consumo), by = "distrito") |>
+  summarise(n = sum(injetada > consumo + coalesce(por_atribuir, 0))) |> pull(n)
+p11$por_atribuir <- sum(sem_conc$consumo[sem_conc$ano == 2025]) / (sum(e25$consumo) + sum(sem_conc$consumo[sem_conc$ano == 2025]))
+por_mes <- energia |> filter(ano == 2025) |> summarise(n = sum(injetada > consumo), parte = sum(injetada) / sum(consumo), .by = mes) |> arrange(mes)
+
+# p11-gravar
+if (!isTRUE(getOption("knitr.in.progress"))) {
+  if (!file.exists("figuras/_relevo_post11.png") || Sys.getenv("MAPAS_REFAZER_3D") == "sim") fazer_relevo_p11()
+  guardar(p11_relevo(), "post11_1_relevo.jpg")
+  guardar(p11_comparar(), "post11_2_tres_concelhos.png")
+  guardar(p11_mapa(), "post11_3_mapa.png")
+  guardar(p11_dias(), "post11_4_dias.png")
+}
+
+################################################################################################
+# Post 12: minutos sem luz
+################################################################################################
+
+
+# p12-dados
+# SAIDI em baixa tensão: minutos por ano sem luz, em média, por cliente, em interrupções com mais de
+# 3 minutos, previstas ou acidentais. Os eventos que a ERSE classifica como excecionais não entram. A
+# medida de cada concelho é a mediana de 12 anos, porque um só temporal muda a ordem de um ano.
+cont <- ler_tratado("continuidade_concelho_ano.csv") |>
+  left_join(ler_tratado("concelhos.csv") |> select(dtmn, concelho, distrito, area_km2, pop), by = "dtmn")
+minutos <- cont |> summarise(mediana = median(saidi_bt), media = mean(saidi_bt), q1 = quantile(saidi_bt, 0.25), q3 = quantile(saidi_bt, 0.75),
+                             minimo = min(saidi_bt), maximo = max(saidi_bt), vezes = median(saifi_bt), .by = c(dtmn, concelho, pop, area_km2, contratos_bt))
+mapa_min <- ler_limites("concelhos") |> left_join(minutos, by = "dtmn")
+pais <- cont |> summarise(minutos = weighted.mean(saidi_bt, contratos_bt), .by = ano) |> arrange(ano)
+# ERSE, Relatório da Qualidade de Serviço Técnica do Setor Elétrico 2025: SAIDI BT, em minutos por cliente
+erse <- c(total = 751.93, sem_excecionais = 87.83, apagao = 601.36)
+
+# p12-numeros
+em_horas <- function(m) { m <- round(m); if_else(m < 60, paste0(m, " min"), paste0(m %/% 60, " h ", sprintf("%02d", m %% 60), " min")) }
+de <- function(nome, coluna = "mediana") minutos[[coluna]][match(nome, minutos$concelho)]
+p12 <- list(mediana = median(minutos$mediana), menos = slice_min(minutos, mediana, n = 10), mais = slice_max(minutos, mediana, n = 10),
+            ate60 = sum(minutos$mediana < 60), cl_ate60 = sum(minutos$contratos_bt[minutos$mediana < 60]) / sum(minutos$contratos_bt),
+            mais120 = sum(minutos$mediana > 120), cl_mais120 = sum(minutos$contratos_bt[minutos$mediana > 120]) / sum(minutos$contratos_bt),
+            pior = cont |> slice_max(saidi_bt, n = 1, by = ano) |> arrange(ano), rho_dens = cor(minutos$mediana, minutos$pop / minutos$area_km2, method = "spearman"),
+            anos_guarda = cont |> filter(concelho %in% c("Guarda", "Lisboa")) |> select(ano, concelho, saidi_bt) |> pivot_wider(names_from = concelho, values_from = saidi_bt))
+largo <- cont |> select(dtmn, ano, saidi_bt) |> pivot_wider(names_from = ano, values_from = saidi_bt) |> select(-dtmn) |> as.matrix()
+ultimos <- filter(pais, ano >= 2018)
+p12$soma8 <- sum(ultimos$minutos)
+p12$entre_anos <- median(cor(largo, method = "spearman")[lower.tri(diag(ncol(largo)))])
+p12$metades <- cor(apply(largo[, 1:6], 1, median), apply(largo[, 7:12], 1, median), method = "spearman")
+
+# p12-mapa
+# Como as luzes vistas de cima: claro onde falha pouco, escuro onde falha muito
+p12_mapa <- function() {
+  cortes <- c(0, 45, 60, 90, 120, 180, Inf)
+  nomes <- c("menos de 45 min", "45 min a 1 h", "1 h a 1 h 30", "1 h 30 a 2 h", "2 a 3 h", "mais de 3 h")
+  cores <- c("#fff0bd", "#ffcf5c", "#c18a2c", "#7a5526", "#453425", "#211d1f")
+  mapa_min |> mutate(classe = cut(mediana, cortes, nomes, right = FALSE)) |>
+    ggplot() + geom_sf(aes(fill = classe), colour = noite, linewidth = 0.15) +
+    geom_sf(data = ler_limites("continente"), fill = NA, colour = "#6d6250", linewidth = 0.2) +
+    scale_fill_manual(values = setNames(cores, nomes), drop = FALSE, name = "Sem luz, por ano",
+                      guide = guide_legend(keyheight = unit(12, "pt"), keywidth = unit(14, "pt"), override.aes = list(colour = "#6d6250", linewidth = 0.2))) +
+    coord_sf(xlim = c(-268000, 312000), ylim = c(-301000, 277000), expand = FALSE, datum = NA) +
+    labs(title = "Quanto mais escuro,\nmais tempo sem luz",
+         subtitle = "Tempo que um cliente de baixa tensão fica sem eletricidade num ano, em\nmédia no concelho. Mediana de 2014 a 2025.",
+         caption = rodape("E-REDES (continuidade de serviço), DGT (CAOP 2025)", "Interrupções com mais de 3 minutos. Não conta o apagão nem outros eventos excecionais.")) +
+    tema_noite() + theme(legend.position = "inside", legend.position.inside = c(1, 0.02), legend.justification = c(1, 0))
+}
+
+# p12-ranking
+p12_ranking <- function() {
+  d <- bind_rows(slice_min(minutos, mediana, n = 10) |> arrange(mediana), slice_max(minutos, mediana, n = 8) |> arrange(mediana)) |>
+    mutate(lado = rep(c("Os dez com menos", "Os oito com mais"), c(10, 8)), concelho = factor(concelho, rev(concelho)))
+  ggplot(d, aes(mediana, concelho)) +
+    geom_segment(aes(x = q1, xend = q3, yend = concelho), colour = "#6b4d17", linewidth = 3.4, lineend = "round") +
+    geom_point(aes(colour = concelho %in% c("Guarda", "Lisboa")), size = 3.6) +
+    geom_text(aes(x = pmax(q3, mediana), label = em_horas(mediana)), family = letra_forte, size = 10.5 / .pt, hjust = 0, nudge_x = 9, colour = claro) +
+    facet_grid(lado ~ ., scales = "free_y", space = "free_y") +
+    scale_colour_manual(values = c("FALSE" = "#ffb52e", "TRUE" = "#fff0bd"), guide = "none") +
+    scale_x_continuous(breaks = 60 * (0:5), labels = \(x) paste0(x / 60, " h"), limits = c(0, 440), expand = expansion(c(0.01, 0))) +
+    labs(title = "A Guarda fica menos tempo\nsem luz do que Lisboa",
+         subtitle = "Tempo sem luz por ano, por cliente de baixa tensão. Ponto: mediana de\n2014 a 2025. Barra: metade central dos 12 anos.",
+         x = NULL, y = NULL, caption = rodape("E-REDES (continuidade de serviço)", "Interrupções com mais de 3 minutos. Não conta o apagão nem outros eventos excecionais.")) +
+    tema_noite_grafico() + theme(panel.grid.major.y = element_blank(), strip.text.y = element_text(size = 10, colour = claro_2, angle = -90, hjust = 0.5, margin = margin(l = 6)),
+                                 axis.text.y = element_text(size = 10.5, colour = claro, hjust = 1, margin = margin(r = 6)), panel.spacing = unit(14, "pt"))
+}
+
+# p12-anos
+p12_anos <- function() {
+  set.seed(12)
+  d <- cont |> mutate(x = ano + runif(n(), -0.28, 0.28)) |> anti_join(p12$pior, by = c("ano", "dtmn"))
+  ggplot(d) + geom_point(aes(x, saidi_bt), colour = "#c18a2c", alpha = 0.55, size = 0.7, shape = 16) +
+    geom_line(data = pais, aes(ano, minutos), colour = claro, linewidth = 0.8) +
+    geom_point(data = p12$pior, aes(ano, saidi_bt), colour = ouro, size = 2.4) +
+    geom_text(data = p12$pior, aes(ano, saidi_bt, label = paste0(concelho, "\n", n_pt(saidi_bt)), hjust = case_when(ano == 2017 ~ 0.85, ano == 2018 ~ 0.15, ano == 2025 ~ 0.72, TRUE ~ 0.5)), family = letra_forte, size = 8.6 / .pt, colour = claro, vjust = -0.35, lineheight = 1) +
+    scale_x_continuous(breaks = 2014:2025, labels = \(x) ifelse(x %in% c(2014, 2025), x, paste0("'", substr(x, 3, 4))), expand = expansion(add = c(0.75, 0.75))) +
+    scale_y_continuous(breaks = 60 * c(0, 2, 4, 6, 8, 10, 12, 14), labels = \(x) paste0(x / 60, " h"), limits = c(0, 930), expand = expansion(0)) +
+    labs(title = "Cada ano tem o seu\nconcelho às escuras",
+         subtitle = "Tempo sem luz por cliente. Cada ponto é um concelho, e o pior de cada\nano tem o nome e os minutos. A linha é a média do continente.",
+         x = NULL, y = NULL, caption = rodape("E-REDES (continuidade de serviço)", "Interrupções com mais de 3 minutos. Não conta o apagão nem outros eventos excecionais.")) +
+    tema_noite_grafico() + theme(panel.grid.major.x = element_blank())
+}
+
+# p12-apagao
+p12_apagao <- function() {
+  d <- bind_rows(ultimos |> transmute(linha = 2, nome = as.character(ano), v = minutos), tibble(linha = 1, nome = "28 de abril de 2025", v = erse[["apagao"]])) |>
+    mutate(topo = cumsum(v), base = topo - v, .by = linha)
+  ggplot(d) + geom_rect(aes(xmin = base, xmax = topo, ymin = linha - 0.27, ymax = linha + 0.27, fill = linha == 1), colour = noite, linewidth = 1) +
+    geom_text(data = filter(d, linha == 2), aes((base + topo) / 2, 2, label = paste0(nome, "\n", n_pt(v))), family = letra_forte, size = 9.5 / .pt, colour = noite, lineheight = 1.05) +
+    geom_text(data = filter(d, linha == 1), aes(topo / 2, 1, label = paste0(nome, ": ", n_pt(v), " minutos")), family = letra_forte, size = 13 / .pt, colour = noite) +
+    annotate("text", x = 0, y = c(2.36, 1.36), label = c(paste0("Oito anos de falhas normais: ", n_pt(p12$soma8), " minutos"), "Um só dia, o do apagão"), family = letra, size = 11.5 / .pt, hjust = 0, vjust = 0, colour = claro) +
+    scale_fill_manual(values = c("FALSE" = "#c18a2c", "TRUE" = "#fff0bd"), guide = "none") +
+    scale_x_continuous(expand = expansion(0)) + scale_y_continuous(limits = c(0.45, 2.7), expand = expansion(0)) +
+    labs(title = "O apagão valeu\noito anos de falhas",
+         subtitle = "Minutos sem luz por cliente de baixa tensão, em Portugal continental.",
+         caption = rodape("E-REDES (continuidade de serviço), ERSE (Relatório da Qualidade de Serviço\nTécnica 2025)", "Os anos não contam eventos excecionais, como o apagão e os maiores temporais.")) + tema_noite()
+}
+
+# p12-gravar
+if (!isTRUE(getOption("knitr.in.progress"))) {
+  guardar(p12_mapa(), "post12_1_mapa.png")
+  guardar(p12_ranking(), "post12_2_guarda_e_lisboa.png")
+  guardar(p12_anos(), "post12_3_cada_ano.png")
+  guardar(p12_apagao(), "post12_4_apagao.png")
 }

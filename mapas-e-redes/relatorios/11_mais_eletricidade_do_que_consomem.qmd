@@ -1,0 +1,140 @@
+---
+title: "Concelhos que injetam mais eletricidade do que consomem"
+subtitle: "Energia renovável injetada na rede e consumo por concelho, em 2025"
+date: 2026-12-23
+---
+
+```{r}
+#| label: preparar
+#| include: false
+source("R/00_config.R", encoding = "UTF-8")
+knitr::opts_chunk$set(out.width = if (knitr::pandoc_to("typst")) "57%" else "74%")
+knitr::read_chunk("R/13_post11_renovaveis.R")
+```
+
+```{r}
+#| label: p11-dados
+```
+
+```{r}
+#| label: p11-numeros
+```
+
+A E-REDES publica, por concelho e por mês, a energia renovável injetada na rede de distribuição e na rede de transporte. Este relatório compara-a com a eletricidade que cada concelho consome, em todos os níveis de tensão.
+
+O essencial em três frases:
+
+- Em 2025, `r n_pt(p11$n)` dos `r n_pt(nrow(e25))` concelhos do continente injetaram na rede mais eletricidade renovável do que a que consumiram. São `r pct(p11$area)` do território e `r pct(p11$pop)` da população.
+- Miranda do Douro, Cinfães e Mogadouro, com `r n_pt(p11$pop_trio)` habitantes, injetaram `r gwh(p11$trio)` GWh. Lisboa e Porto, com `r n_pt(p11$pop_duo)`, consumiram `r gwh(p11$duo)` GWh.
+- Ao ritmo médio do ano, Miranda do Douro injeta em `r n_pt(p11$topo$dias[1], 1)` dias o que consome em 365.
+
+## Onde nasce
+
+```{r}
+#| label: p11-relevo
+```
+
+```{r}
+#| label: fig-relevo
+#| echo: false
+#| fig-cap: "Energia renovável injetada na rede em 2025. A altura é a energia e a cor compara-a com o consumo do concelho."
+#| fig-alt: "Mapa em relevo com uma torre por concelho. As mais altas estão no Norte: Vieira do Minho, Miranda do Douro, Ribeira de Pena e Cinfães. Na costa destaca-se a Figueira da Foz. Lisboa é plana."
+guardar(p11_relevo(), "post11_1_relevo.jpg")
+```
+
+A energia está concentrada. Os dez concelhos que mais injetaram têm `r pct(p11$parte_dez)` do total. Oito devem o lugar a grandes barragens, nas bacias do Cávado, do Lima e do Douro. As exceções são a Figueira da Foz e Melgaço.
+
+```{r}
+#| label: tbl-dez
+#| echo: false
+#| tbl-cap: "Os dez concelhos que mais eletricidade renovável injetaram na rede em 2025. O asterisco marca os que têm centrais com bombagem."
+p11$dez_mais |> transmute(Concelho = paste0(concelho, if_else(concelho %in% com_bombagem, "*", "")), `Injetada (GWh)` = gwh(injetada), `Consumida (GWh)` = gwh(consumo), `Injetada por cada kWh consumido` = n_pt(razao, 1)) |>
+  knitr::kable(align = c("l", "r", "r", "r"))
+```
+
+## Três concelhos e duas cidades
+
+```{r}
+#| label: p11-comparar
+```
+
+```{r}
+#| label: fig-comparar
+#| echo: false
+#| fig-cap: "Eletricidade renovável injetada em três concelhos e eletricidade consumida em Lisboa e no Porto, em 2025, em GWh."
+#| fig-alt: "Duas colunas. A primeira soma Miranda do Douro, Cinfães e Mogadouro e chega a 4984 GWh. A segunda soma Lisboa e Porto e chega a 4510 GWh."
+guardar(p11_comparar(), "post11_2_tres_concelhos.png")
+```
+
+As grandes barragens destes três concelhos (Miranda, Picote, Bemposta e Carrapatelo) não têm bombagem, segundo a [lista das áreas de balanço da ERSE](https://www.erse.pt/media/tbbd5mug/lista-de-%C3%A1reas-de-balan%C3%A7o-da-rnt-20-6-2022.pdf). A conta não está, por isso, inflacionada por água que foi elevada antes com eletricidade da rede. É uma soma do ano, não uma ligação direta: a eletricidade entra na rede e mistura-se.
+
+## O mapa
+
+```{r}
+#| label: p11-mapa
+```
+
+```{r}
+#| label: fig-mapa
+#| echo: false
+#| fig-cap: "Eletricidade renovável injetada na rede em 2025, face ao consumo de cada concelho."
+#| fig-alt: "Mapa dos concelhos do continente. A amarelo, os 105 que injetam mais do que consomem: boa parte do interior Norte e Centro, o Oeste interior e concelhos do Baixo Alentejo e do Algarve. A azul-escuro, os do litoral entre Braga e Aveiro e os da Grande Lisboa."
+guardar(p11_mapa(), "post11_3_mapa.png")
+```
+
+No fundo da lista estão `r enumerar(p11$fundo$concelho)`. Lisboa injetou `r pct(e25$razao[e25$concelho == "Lisboa"], 1)` do que consumiu. Na Beira Interior, o Fundão injetou `r n_pt(e25$razao[e25$concelho == "Fundão"], 1)` vezes o que consumiu e a Covilhã `r pct(e25$razao[e25$concelho == "Covilhã"])`.
+
+## Quantos dias chegam
+
+```{r}
+#| label: p11-dias
+```
+
+```{r}
+#| label: fig-dias
+#| echo: false
+#| fig-cap: "Dias de injeção de eletricidade renovável, ao ritmo médio de 2025, que igualam o consumo do concelho no ano inteiro."
+#| fig-alt: "Doze linhas, da mais curta para a mais longa. Miranda do Douro precisa de 4,4 dias, Alcoutim de 6,2 e Ribeira de Pena de 6,7. A última é Monforte, com 13,4."
+guardar(p11_dias(), "post11_4_dias.png")
+```
+
+Entre os doze primeiros não há só barragens. Alcoutim e Monforte têm grandes centrais solares e a Pampilhosa da Serra tem parques eólicos.
+
+## E se a conta fosse outra?
+
+```{r}
+#| label: p11-robustez
+```
+
+O resultado não é só de 2025. Nos três anos com dados, `r n_pt(p11$sempre)` concelhos injetaram sempre mais do que consumiram.
+
+```{r}
+#| label: tbl-anos
+#| echo: false
+#| tbl-cap: "Concelhos que injetaram mais do que consumiram e totais do continente, por ano."
+p11$por_ano |> transmute(Ano = as.character(ano), Concelhos = n_pt(n), `Injetada (TWh)` = n_pt(injetada, 1), `Consumida (TWh)` = n_pt(consumo, 1)) |>
+  knitr::kable(align = c("l", "r", "r", "r"))
+```
+
+Dentro do ano também varia: em 2025, de `r min(por_mes$n)` concelhos em agosto a `r max(por_mes$n)` em abril. A contar só com a rede de distribuição, onde não estão as grandes centrais, são `r n_pt(p11$so_distribuicao)`.
+
+## Cuidados de leitura
+
+- **É uma conta do ano.** Injetar mais do que se consome num ano não quer dizer que o concelho se abasteça a si próprio. Há noites sem sol, dias sem vento e meses sem chuva.
+- **Bombagem.** Os dados incluem a energia das centrais com bombagem, que antes gastaram eletricidade a elevar a água. Isso pesa em Vieira do Minho e em Ribeira de Pena.
+- **Renovável, segundo a fonte.** O total de 2025, `r n_pt(p11$injetada, 1)` TWh, é 6 % maior do que a soma da produção renovável (36,9 TWh) e da bombagem (4,1 TWh) que a [APREN publica com dados da REN](https://www.apren.pt/wp-content/uploads/2026/01/Dez2025_Boletim_pt.pdf). Não foi possível saber de onde vem a diferença. Pode haver cogeração que não é toda renovável em concelhos com indústria de papel, como a Figueira da Foz.
+- **Onde se conta.** A energia conta no concelho do ponto de injeção. Uma barragem na fronteira entre dois concelhos aparece só num. Em Miranda do Douro o valor da rede de transporte coincide com a soma das três centrais [publicada pela APREN](https://www.apren.pt/wp-content/uploads/2026/07/APREN_2026_GrandesHidricas.pdf).
+- **Consumo por atribuir.** Por proteção de dados, a E-REDES não atribui a nenhum concelho `r pct(p11$por_atribuir, 1)` do consumo. No pior caso, com todo o consumo por atribuir do distrito somado a cada concelho, os `r n_pt(p11$n)` passam a `r n_pt(p11$pior_caso)`.
+- **Autoconsumo.** A eletricidade que as casas e as empresas produzem e gastam sem passar pela rede não aparece nem na injeção nem no consumo.
+
+## Dados
+
+```{r}
+#| label: fontes
+#| echo: false
+#| results: asis
+fontes <- readr::read_csv("dados/fontes.csv", show_col_types = FALSE) |> filter(grepl("\\b11\\b", relatorios))
+cat(paste0("- ", fontes$citacao, collapse = "\n"))
+```
+
+O código, o registo da recolha e as tabelas tratadas estão no [repositório do projeto, no GitHub](https://github.com/tiagolafonso/economia-da-energia/tree/main/mapas-e-redes).

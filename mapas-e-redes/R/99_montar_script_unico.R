@@ -4,12 +4,15 @@
 
 partes <- c("00_config.R", "01_recolher.R", "02_preparar.R", "03_post1_populacao_autoconsumo.R",
             "04_post2_crescimento.R", "05_post3_carros_eletricos.R", "06_post4_postes.R",
-            "07_post5_natal.R", "08_post6_candeeiros.R", "09_post7_apagao.R", "10_post8_agosto.R")
+            "07_post5_natal.R", "08_post6_candeeiros.R", "09_post7_apagao.R", "10_post8_agosto.R",
+            "11_post9_contratos.R", "12_post10_lareira.R", "13_post11_renovaveis.R", "14_post12_minutos.R")
 titulos <- c("Estilo e funções comuns", "Recolha dos dados", "Preparação e validação",
              "Post 1: população e autoconsumo", "Post 2: crescimento do autoconsumo",
              "Post 3: carros elétricos e autoconsumo", "Post 4: postes de baixa tensão",
              "Post 5: a noite de Natal", "Post 6: candeeiros, LED e lâmpadas de sódio",
-             "Post 7: o apagão de 28 de abril de 2025", "Post 8: agosto nas aldeias")
+             "Post 7: o apagão de 28 de abril de 2025", "Post 8: agosto nas aldeias",
+             "Post 9: mais contratos de luz do que pessoas", "Post 10: onde a casa se aquece à lareira",
+             "Post 11: concelhos que injetam mais do que consomem", "Post 12: minutos sem luz")
 
 ler <- function(f) readLines(file.path("R", f), encoding = "UTF-8")
 codigo <- lapply(partes, ler)

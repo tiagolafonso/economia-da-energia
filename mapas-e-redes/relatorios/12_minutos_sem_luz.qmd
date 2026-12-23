@@ -1,0 +1,126 @@
+---
+title: "Minutos sem luz"
+subtitle: "A duração das interrupções de eletricidade por concelho, de 2014 a 2025"
+date: 2026-12-23
+---
+
+```{r}
+#| label: preparar
+#| include: false
+source("R/00_config.R", encoding = "UTF-8")
+knitr::opts_chunk$set(out.width = if (knitr::pandoc_to("typst")) "57%" else "74%")
+knitr::read_chunk("R/14_post12_minutos.R")
+```
+
+```{r}
+#| label: p12-dados
+```
+
+```{r}
+#| label: p12-numeros
+```
+
+Quanto tempo por ano fica uma casa sem luz? A E-REDES publica, por concelho, a duração média das interrupções por cliente de baixa tensão (o indicador SAIDI). Este relatório usa os 12 anos disponíveis, de 2014 a 2025, e a mediana de cada concelho, para que um só ano de temporal não mande no resultado.
+
+O essencial em três frases:
+
+- Num ano normal, um cliente fica `r em_horas(de("Guarda"))` sem luz na Guarda, `r em_horas(de("Lisboa"))` em Lisboa e `r em_horas(de("Aljezur"))` em Aljezur.
+- A mediana dos 278 concelhos é de `r em_horas(p12$mediana)`. Em `r n_pt(p12$ate60)` fica abaixo de uma hora e em `r n_pt(p12$mais120)` passa das duas.
+- O apagão de 28 de abril de 2025 não está nestas contas. Sozinho, somou `r n_pt(erse[["apagao"]])` minutos por cliente, quase tanto como oito anos de interrupções normais, de 2018 a 2025 (`r n_pt(p12$soma8)`).
+
+## O mapa
+
+```{r}
+#| label: p12-mapa
+```
+
+```{r}
+#| label: fig-mapa
+#| echo: false
+#| fig-cap: "Tempo sem luz por ano e por cliente de baixa tensão, por concelho. Mediana de 2014 a 2025."
+#| fig-alt: "Mapa dos concelhos do continente, em tons de luz. Os mais claros, com menos de 45 minutos, são Lisboa, Porto, Setúbal, a Guarda e alguns concelhos do Alentejo. Os mais escuros, com mais de três horas, estão no Alto Tâmega, no Alandroal e no barlavento algarvio."
+guardar(p12_mapa(), "post12_1_mapa.png")
+```
+
+Os clientes estão concentrados nos concelhos claros. Os `r n_pt(p12$ate60)` concelhos com menos de uma hora têm `r pct(p12$cl_ate60)` dos contratos em baixa tensão. Os `r n_pt(p12$mais120)` com mais de duas horas têm `r pct(p12$cl_mais120)`.
+
+## A Guarda e Lisboa
+
+```{r}
+#| label: p12-ranking
+```
+
+```{r}
+#| label: fig-ranking
+#| echo: false
+#| fig-cap: "Os dez concelhos com menos tempo sem luz e os oito com mais. O ponto é a mediana de 2014 a 2025 e a barra a metade central dos 12 anos."
+#| fig-alt: "Dois grupos de linhas. No de cima, dez concelhos entre 8 e 39 minutos, com a Guarda em terceiro e Lisboa em décimo. No de baixo, oito concelhos entre 2 horas e 46 minutos na Lourinhã e 4 horas e 9 minutos em Aljezur."
+guardar(p12_ranking(), "post12_2_guarda_e_lisboa.png")
+```
+
+A Guarda e Belmonte estão entre os concelhos com menos tempo sem luz do continente, ao lado de Lisboa, do Porto e da Amadora. Em `r sum(p12$anos_guarda$Guarda < p12$anos_guarda$Lisboa)` dos 12 anos, a Guarda ficou abaixo de Lisboa.
+
+É uma medida de duração. Em número de interrupções a ordem inverte-se: `r n_pt(de("Guarda", "vezes"), 1)` por ano na Guarda e `r n_pt(de("Lisboa", "vezes"), 1)` em Lisboa. Na Guarda falha mais vezes, mas a luz volta mais depressa. Na Covilhã a mediana é de `r em_horas(de("Covilhã"))` e no Fundão de `r em_horas(de("Fundão"))`.
+
+Barrancos, no topo da lista, mostra por que razão convém olhar para a barra. É um concelho com pouco mais de mil clientes, onde quase nada falha na maior parte dos anos, mas que em 2014 ficou `r em_horas(p12$pior$saidi_bt[p12$pior$ano == 2014])` sem luz.
+
+## Cada ano tem o seu concelho
+
+```{r}
+#| label: p12-anos
+```
+
+```{r}
+#| label: fig-anos
+#| echo: false
+#| fig-cap: "Tempo sem luz por cliente de baixa tensão, por concelho e ano. O pior concelho de cada ano está identificado, em minutos. A linha é a média do continente, ponderada pelos contratos em baixa tensão."
+#| fig-alt: "Nuvem de pontos por ano, de 2014 a 2025. A maior parte dos concelhos fica abaixo de duas horas. Os piores são Barrancos em 2014, Vila do Bispo em 2015, Sines em 2016, Manteigas em 2017 e 2018, Vouzela em 2019, Tarouca em 2020, Alcoutim em 2021, Vimioso em 2022, Torre de Moncorvo em 2023, Tábua em 2024 e Ribeira de Pena em 2025."
+guardar(p12_anos(), "post12_3_cada_ano.png")
+```
+
+Em 12 anos, o pior lugar foi de `r n_distinct(p12$pior$concelho)` concelhos diferentes. Só Manteigas repetiu. De um ano para outro a ordem muda muito: a correlação de Spearman entre dois anos é, em mediana, de `r n_pt(p12$entre_anos, 2)`. A mediana de seis anos é mais estável: entre 2014 a 2019 e 2020 a 2025 a correlação é de `r n_pt(p12$metades, 2)`.
+
+## O apagão, à parte
+
+```{r}
+#| label: p12-apagao
+```
+
+```{r}
+#| label: fig-apagao
+#| echo: false
+#| fig-cap: "Minutos sem luz por cliente de baixa tensão: oito anos sem eventos excecionais e o apagão de 28 de abril de 2025."
+#| fig-alt: "Duas barras quase do mesmo comprimento. A primeira junta os anos de 2018 a 2025 e soma 612 minutos. A segunda é só o dia 28 de abril de 2025, com 601 minutos."
+guardar(p12_apagao(), "post12_4_apagao.png")
+```
+
+A ERSE classificou o apagão como [evento excecional](https://www.erse.pt/communication/press-releases/erse-classifica-apagao-iberico-de-28-de-abril-de-2025-como-evento-excecional/), e os indicadores de cada concelho não o contam. A média do continente em 2025, ponderada pelos contratos, é de `r n_pt(tail(pais$minutos, 1), 1)` minutos com estes dados. O [relatório da ERSE](https://www.erse.pt/media/nb0pw52j/relat%C3%B3rio-qst-eletricidade_2025.pdf) dá `r n_pt(erse[["sem_excecionais"]], 1)` sem os eventos excecionais e `r n_pt(erse[["total"]], 1)` com eles.
+
+```{r}
+#| label: tbl-2025
+#| echo: false
+#| tbl-cap: "Minutos sem luz por cliente de baixa tensão no continente, em 2025, segundo a ERSE."
+tibble(Parcela = c("Interrupções sem eventos excecionais", "Apagão de 28 de abril", "Outros seis eventos excecionais", "Total"),
+       Minutos = n_pt(c(erse[["sem_excecionais"]], erse[["apagao"]], erse[["total"]] - erse[["sem_excecionais"]] - erse[["apagao"]], erse[["total"]]), 1)) |>
+  knitr::kable(align = c("l", "r"))
+```
+
+## Cuidados de leitura
+
+- **É uma média por cliente.** Dentro de um concelho há zonas muito diferentes. A vila pode ter pouco tempo sem luz e as aldeias muito.
+- **Eventos excecionais.** Ficam de fora o apagão e outros eventos que a ERSE classifica como excecionais, como a depressão Martinho, em março de 2025. Quem os viveu esteve mais tempo sem luz do que estes números dizem.
+- **Mais de 3 minutos.** As falhas mais curtas não contam. As interrupções previstas, para obras na rede, contam.
+- **O padrão não é igual em todo o país.** O regulamento admite até 2 horas por ano nas capitais de distrito e nas localidades com mais de 25 mil clientes, 3 horas nas que têm entre 2500 e 25 mil e 5 horas nas restantes. Em 2025 a E-REDES cumpriu-o [nas três zonas](https://www.e-redes.pt/sites/eredes/files/2026-07/Relat%C3%B3rio%20da%20Qualidade%20de%20Servi%C3%A7o%202025_v2_0.pdf).
+- **Concelhos pequenos.** Uma só avaria pode mudar o ano. A barra da figura dos dezoito concelhos dá uma ideia dessa variação.
+
+## Dados
+
+```{r}
+#| label: fontes
+#| echo: false
+#| results: asis
+fontes <- readr::read_csv("dados/fontes.csv", show_col_types = FALSE) |> filter(grepl("\\b12\\b", relatorios))
+cat(paste0("- ", fontes$citacao, collapse = "\n"))
+```
+
+O código, o registo da recolha e as tabelas tratadas estão no [repositório do projeto, no GitHub](https://github.com/tiagolafonso/economia-da-energia/tree/main/mapas-e-redes).

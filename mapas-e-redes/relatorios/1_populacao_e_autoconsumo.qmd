@@ -143,7 +143,7 @@ As taxas de freguesias com poucos habitantes variam mais por acaso. Por isso, an
 ## Cuidados de leitura
 
 - **O que conta como UPAC.** O portal conta unidades certificadas, ligadas à rede da E-REDES e com contrato ativo no último dia do mês. Pequenos painéis sem registo não aparecem.
-- **Outros distribuidores.** A ERSE identifica [dez operadores](https://www.erse.pt/eletricidade/funcionamento/distribuicao/) que distribuem só em baixa tensão. Em `r sum(freg$outro_distribuidor)` freguesias a E-REDES tem menos de 0,4 contratos domésticos por alojamento, sinal de que a rede é de outra entidade. Ficaram a cinzento e fora das taxas. A regra não apanha redes que servem só parte de uma freguesia, como pode acontecer em Cortes do Meio, na Covilhã.
+- **Outros distribuidores.** A ERSE identifica [dez operadores](https://www.erse.pt/eletricidade/funcionamento/distribuicao/) que distribuem só em baixa tensão. Em `r sum(freg$outro_distribuidor)` freguesias a E-REDES tem menos de 0,4 contratos por alojamento, contando todos os tipos de instalação, sinal de que a rede é de outra entidade. Ficaram a cinzento e fora das taxas. A regra não apanha redes que servem só parte de uma freguesia, como pode acontecer em Cortes do Meio, na Covilhã.
 - **Freguesias de 2025.** A Lei n.º 25-A/2025 repôs freguesias que tinham sido agregadas em 2013, e a E-REDES já usa os códigos novos. Os Censos 2021 usam os antigos. A população foi por isso somada de novo, a partir das subsecções estatísticas do INE, dentro dos limites da CAOP 2025. O total bate certo com o publicado: `r n_pt(sum(freg$pop))` habitantes. Das unidades de autoconsumo, só `r n_pt(sem_freguesia)` ficou sem freguesia, por ainda ter um código antigo.
 - **Datas diferentes.** As unidades são de novembro de 2026 e a população é de abril de 2021. Onde a população mudou muito, a taxa tem erro.
 
@@ -153,7 +153,7 @@ As taxas de freguesias com poucos habitantes variam mais por acaso. Por isso, an
 #| label: fontes
 #| echo: false
 #| results: asis
-fontes <- readr::read_csv("dados/fontes.csv", show_col_types = FALSE) |> filter(grepl("1", relatorios))
+fontes <- readr::read_csv("dados/fontes.csv", show_col_types = FALSE) |> filter(grepl("\\b1\\b", relatorios))
 cat(paste0("- ", fontes$citacao, collapse = "\n"))
 ```
 

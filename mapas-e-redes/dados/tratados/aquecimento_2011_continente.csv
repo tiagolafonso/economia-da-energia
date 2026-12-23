@@ -1,0 +1,43 @@
+"aquecimento","energia","alojamentos"
+"Total","Total",3825031
+"Nenhum","Total",440196
+"Aquecimento central","Total",424717
+"Aquecimento não central - lareira aberta","Total",711897
+"Aquecimento não central - recuperador de calor","Total",339730
+"Aquecimento não central - aparelhos fixos (salamandra, aquecedores de parede, etc.)","Total",304421
+"Aquecimento não central - aparelhos móveis (aquecedores eléctricos, a gás, etc.)","Total",1604070
+"Total","Electricidade",1796330
+"Nenhum","Electricidade",0
+"Aquecimento central","Electricidade",96397
+"Aquecimento não central - lareira aberta","Electricidade",0
+"Aquecimento não central - recuperador de calor","Electricidade",67778
+"Aquecimento não central - aparelhos fixos (salamandra, aquecedores de parede, etc.)","Electricidade",146503
+"Aquecimento não central - aparelhos móveis (aquecedores eléctricos, a gás, etc.)","Electricidade",1485652
+"Total","Madeira, carvão ou outros combustíveis sólidos",1161222
+"Nenhum","Madeira, carvão ou outros combustíveis sólidos",0
+"Aquecimento central","Madeira, carvão ou outros combustíveis sólidos",43422
+"Aquecimento não central - lareira aberta","Madeira, carvão ou outros combustíveis sólidos",711897
+"Aquecimento não central - recuperador de calor","Madeira, carvão ou outros combustíveis sólidos",264503
+"Aquecimento não central - aparelhos fixos (salamandra, aquecedores de parede, etc.)","Madeira, carvão ou outros combustíveis sólidos",140849
+"Aquecimento não central - aparelhos móveis (aquecedores eléctricos, a gás, etc.)","Madeira, carvão ou outros combustíveis sólidos",551
+"Total","Petróleo, gasóleo ou outros combustíveis líquidos",126897
+"Nenhum","Petróleo, gasóleo ou outros combustíveis líquidos",0
+"Aquecimento central","Petróleo, gasóleo ou outros combustíveis líquidos",111439
+"Aquecimento não central - lareira aberta","Petróleo, gasóleo ou outros combustíveis líquidos",0
+"Aquecimento não central - recuperador de calor","Petróleo, gasóleo ou outros combustíveis líquidos",2106
+"Aquecimento não central - aparelhos fixos (salamandra, aquecedores de parede, etc.)","Petróleo, gasóleo ou outros combustíveis líquidos",5412
+"Aquecimento não central - aparelhos móveis (aquecedores eléctricos, a gás, etc.)","Petróleo, gasóleo ou outros combustíveis líquidos",7940
+"Total","Gás natural, propano, butano ou outros combustíveis gasosos",293438
+"Nenhum","Gás natural, propano, butano ou outros combustíveis gasosos",0
+"Aquecimento central","Gás natural, propano, butano ou outros combustíveis gasosos",169501
+"Aquecimento não central - lareira aberta","Gás natural, propano, butano ou outros combustíveis gasosos",0
+"Aquecimento não central - recuperador de calor","Gás natural, propano, butano ou outros combustíveis gasosos",4161
+"Aquecimento não central - aparelhos fixos (salamandra, aquecedores de parede, etc.)","Gás natural, propano, butano ou outros combustíveis gasosos",10901
+"Aquecimento não central - aparelhos móveis (aquecedores eléctricos, a gás, etc.)","Gás natural, propano, butano ou outros combustíveis gasosos",108875
+"Total","Outra (energia solar, geotérmica, ...)",6948
+"Nenhum","Outra (energia solar, geotérmica, ...)",0
+"Aquecimento central","Outra (energia solar, geotérmica, ...)",3958
+"Aquecimento não central - lareira aberta","Outra (energia solar, geotérmica, ...)",0
+"Aquecimento não central - recuperador de calor","Outra (energia solar, geotérmica, ...)",1182
+"Aquecimento não central - aparelhos fixos (salamandra, aquecedores de parede, etc.)","Outra (energia solar, geotérmica, ...)",756
+"Aquecimento não central - aparelhos móveis (aquecedores eléctricos, a gás, etc.)","Outra (energia solar, geotérmica, ...)",1052

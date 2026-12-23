@@ -1,0 +1,125 @@
+---
+title: "Mais contratos de luz do que pessoas"
+subtitle: "Contratos domésticos de eletricidade e residentes, freguesia a freguesia"
+date: 2026-12-23
+---
+
+```{r}
+#| label: preparar
+#| include: false
+source("R/00_config.R", encoding = "UTF-8")
+knitr::opts_chunk$set(out.width = if (knitr::pandoc_to("typst")) "57%" else "74%")
+knitr::read_chunk("R/11_post9_contratos.R")
+```
+
+```{r}
+#| label: p9-dados
+```
+
+```{r}
+#| label: p9-numeros
+```
+
+Há aldeias onde a rede elétrica serve mais casas do que gente. Este relatório compara os contratos domésticos ativos na E-REDES, em novembro de 2026, com os residentes dos Censos 2021. Junta-lhes os postes e os candeeiros dos relatórios 4 e 6, e vê quantos contratos ainda não têm contador inteligente.
+
+O essencial em três frases:
+
+- Em `r n_pt(p9$n)` freguesias há mais contratos domésticos de eletricidade do que residentes. São `r pct(p9$area)` do território e `r pct(p9$pop, 1)` da população.
+- Em `r n_pt(p9$tres)` delas há também mais postes de baixa tensão e mais candeeiros do que pessoas.
+- O contador antigo está quase extinto: em junho de 2022 havia `r n_pt(p9$emi_ini$sem)` contratos sem contador inteligente e em novembro de 2026 há `r n_pt(p9$emi_fim$sem)`.
+
+## Uma freguesia em pontos
+
+```{r}
+#| label: p9-aldeia
+```
+
+```{r}
+#| label: fig-aldeia
+#| echo: false
+#| fig-cap: "O Piódão, no concelho de Arganil. Cada ponto é uma pessoa, um contrato doméstico, um poste de baixa tensão ou um candeeiro."
+#| fig-alt: "Quatro círculos feitos de pontos, com área proporcional ao número. O das pessoas é o mais pequeno, com 120 pontos. O dos contratos domésticos tem 345, o dos postes 381 e o dos candeeiros 513."
+guardar(p9_aldeia(), "post9_1_piodao.png")
+```
+
+Entre as freguesias com pelo menos 100 residentes, o Piódão é a que tem mais contratos por pessoa: `r n_pt(p9$aldeia$razao, 1)`. Nos Censos 2021 tinha `r n_pt(p9$aldeia$pop)` residentes, `r n_pt(p9$aldeia$familias)` agregados familiares e `r n_pt(p9$aldeia$aloj)` alojamentos. A freguesia junta várias aldeias, não só a que lhe dá o nome.
+
+## O mapa
+
+```{r}
+#| label: p9-mapa
+```
+
+```{r}
+#| label: fig-mapa
+#| echo: false
+#| fig-cap: "Contratos domésticos ativos por 100 habitantes, por freguesia."
+#| fig-alt: "Mapa das freguesias do continente. A cor-de-rosa, as que têm mais contratos domésticos do que residentes: a raia da Beira, Trás-os-Montes, a serra entre Arganil e a Pampilhosa, o interior do Algarve e alguns pontos da costa."
+guardar(p9_mapa(), "post9_2_mais_contratos_do_que_pessoas.png")
+```
+
+O mapa tem duas geografias. Uma é a da serra e da raia, onde há muitas casas e pouca gente. A outra é a da praia: Cabanas de Tavira, Monte Gordo ou o Carvalhal, em Grândola.
+
+```{r}
+#| label: tbl-freguesias
+#| echo: false
+#| tbl-cap: "As dez freguesias com mais contratos domésticos por residente, entre as que têm pelo menos 100 residentes."
+p9$topo |> transmute(Freguesia = freguesia, Concelho = concelho, Residentes = n_pt(pop), `Contratos domésticos` = n_pt(cpe_dom), `Contratos por residente` = n_pt(razao, 1)) |>
+  knitr::kable(align = c("l", "l", "r", "r", "r"))
+```
+
+Há `r c("um", "dois", "três", "quatro", "cinco", "seis", "sete", "oito", "nove", "dez")[nrow(p9$conc)]` concelhos inteiros nesta situação: `r enumerar(p9$conc$concelho)`.
+
+O mapa dos contratos é quase o mapa das casas. No conjunto do continente há `r n_pt(p9$por_casa, 2)` contratos domésticos por alojamento e `r n_pt(p9$por_familia, 2)` por agregado familiar. Entre freguesias, os contratos por residente e as casas por residente andam juntos, com uma correlação de Spearman de `r n_pt(p9$rho_casas, 2)`. É a mesma geografia das casas vagas e de segunda residência que aparece no relatório 8, sobre agosto.
+
+## Postes, candeeiros e contratos
+
+```{r}
+#| label: p9-tres
+```
+
+```{r}
+#| label: fig-tres
+#| echo: false
+#| fig-cap: "Em quantas de três contas (postes de baixa tensão, candeeiros e contratos domésticos) a freguesia tem um número maior do que o de residentes."
+#| fig-alt: "Mapa das freguesias do continente. A amarelo, as que têm mais postes, mais candeeiros e mais contratos domésticos do que residentes. Concentram-se na Guarda, em Bragança, em Castelo Branco e em Vila Real, com uma mancha no interior do Algarve."
+guardar(p9_tres(), "post9_3_postes_candeeiros_contratos.png")
+```
+
+Em `r n_pt(p9$tres)` freguesias as três contas dão mais do que o número de pessoas. Vivem lá `r n_pt(p9$pop_tres)` pessoas, `r pct(p9$p_pop_tres, 1)` da população, em `r pct(p9$area_tres)` do território. O distrito com mais é a Guarda, com `r p9$distritos_tres$n[1]`, seguido de Bragança, com `r p9$distritos_tres$n[2]`, e de Castelo Branco, com `r p9$distritos_tres$n[3]`.
+
+## O contador antigo, a desaparecer
+
+```{r}
+#| label: p9-contadores
+```
+
+```{r}
+#| label: fig-contadores
+#| echo: false
+#| fig-cap: "Contratos sem contador inteligente. Em cima, a parte dos contratos de cada concelho em quatro datas. Em baixo, o total do continente, mês a mês."
+#| fig-alt: "Quatro mapas de Portugal continental. O primeiro, de junho de 2022, está quase todo em tons de rosa. O último, de novembro de 2026, está quase todo escuro. Em baixo, uma linha desce de dois milhões de contratos para perto de zero no final de 2024."
+guardar(p9_contadores(), "post9_4_contadores.png")
+```
+
+A troca fez-se quase toda até ao fim de 2024. As três freguesias onde o contador antigo ainda pesa mais são do concelho de Tavira: `r enumerar(paste0(p9$ultimas$freguesia, " (", pct(p9$ultimas$antigo, 1), " dos contratos)"))`. Em `r n_pt(p9$sem_antigos)` freguesias já não há nenhum.
+
+## Cuidados de leitura
+
+- **Anos diferentes.** Os contratos são de novembro de 2026 e a população é a dos Censos de 2021. Onde a população mudou muito, a razão muda também.
+- **Um contrato não é uma pessoa nem uma casa habitada.** Uma casa de férias pode ter contrato o ano inteiro. E a mesma pessoa pode ter mais do que um.
+- **Só contratos domésticos.** As lojas, as empresas, a agricultura e a iluminação das ruas ficam de fora das duas primeiras contas. O gráfico dos contadores junta contratos domésticos e não domésticos em baixa tensão normal.
+- **Candeeiros.** São as luminárias da iluminação pública registadas pela E-REDES em dezembro de 2026.
+- **Outros distribuidores.** Em `r sum(freg$outro_distribuidor)` freguesias a baixa tensão é de outra entidade. Estão a cinzento e fora das contas.
+
+## Dados
+
+```{r}
+#| label: fontes
+#| echo: false
+#| results: asis
+fontes <- readr::read_csv("dados/fontes.csv", show_col_types = FALSE) |> filter(grepl("\\b9\\b", relatorios))
+cat(paste0("- ", fontes$citacao, collapse = "\n"))
+```
+
+O código, o registo da recolha e as tabelas tratadas estão no [repositório do projeto, no GitHub](https://github.com/tiagolafonso/economia-da-energia/tree/main/mapas-e-redes).

@@ -1,0 +1,144 @@
+---
+title: "Onde a casa ainda se aquece à lareira"
+subtitle: "O aquecimento das casas em 2021 e a eletricidade no inverno"
+date: 2026-12-23
+---
+
+```{r}
+#| label: preparar
+#| include: false
+source("R/00_config.R", encoding = "UTF-8")
+knitr::opts_chunk$set(out.width = if (knitr::pandoc_to("typst")) "57%" else "74%")
+knitr::read_chunk("R/12_post10_lareira.R")
+```
+
+```{r}
+#| label: p10-dados
+```
+
+```{r}
+#| label: p10-numeros
+```
+
+```{r}
+#| label: resumo-numeros
+#| include: false
+sobe <- function(quem, coluna = "sobe") pct(por_tipo[[coluna]][por_tipo$principal == quem])
+da_freg <- function(k) paste0(p10$freg_lar$freguesia[k], " (", p10$freg_lar$concelho[k], ")")
+```
+
+Os Censos 2021 perguntaram, em cada casa, qual o tipo de aquecimento que se usa com mais frequência. Este relatório mostra a resposta por freguesia, para os `r n_pt(p10$casas)` alojamentos de residência habitual do continente. No fim, junta o consumo mensal de eletricidade da E-REDES.
+
+O essencial em três frases:
+
+- A lareira, aberta ou com recuperador de calor, é o aquecimento mais usado em `r pct(p10$partes[["lar"]])` das casas. Em `r n_pt(p10$maioria)` freguesias é o de mais de metade, mas aí vive só `r pct(p10$pop_maioria)` da população.
+- Em `r pct(p10$partes[["nenhum"]])` das casas não se usa nenhum aquecimento. Em Peniche são `r pct(p10$mais_nada$nenhum[p10$mais_nada$concelho == "Peniche"])`.
+- No inverno, o consumo em baixa tensão sobe `r sobe("lar")` onde a lareira é o mais comum, `r sobe("moveis")` onde são os aparelhos móveis e `r sobe("central")` onde é o aquecimento central.
+
+## O mapa da lareira
+
+```{r}
+#| label: p10-relevo
+```
+
+```{r}
+#| label: fig-relevo
+#| echo: false
+#| fig-cap: "Parte das casas que se aquecem sobretudo à lareira, aberta ou com recuperador de calor, por freguesia."
+#| fig-alt: "Mapa em relevo, em tons de brasa. O interior Norte e Centro está alto e amarelo, com mais de metade das casas aquecidas à lareira. O litoral do Porto, a região de Lisboa e a costa do Algarve estão baixos e escuros."
+guardar(p10_relevo(), "post10_1_relevo.jpg")
+```
+
+Há freguesias onde quase todas as casas se aquecem à lareira. Entre as que têm pelo menos 50 casas habitadas, as primeiras são `r da_freg(1)`, com `r pct(p10$freg_lar$p_lar[1])`, `r da_freg(2)`, com `r pct(p10$freg_lar$p_lar[2])`, e `r da_freg(3)`, com `r pct(p10$freg_lar$p_lar[3])`.
+
+```{r}
+#| label: tbl-concelhos
+#| echo: false
+#| tbl-cap: "Os concelhos onde mais casas se aquecem sobretudo à lareira e os concelhos onde mais casas não usam aquecimento."
+bind_cols(p10$mais_lar |> transmute(`Mais lareira` = concelho, Casas = pct(lar), ` ` = ""),
+          p10$mais_nada |> transmute(`Mais casas sem aquecimento` = concelho, `Casas ` = pct(nenhum))) |>
+  knitr::kable(align = c("l", "r", "c", "l", "r"))
+```
+
+## O aquecimento mais usado
+
+```{r}
+#| label: p10-principal
+```
+
+```{r}
+#| label: fig-principal
+#| echo: false
+#| fig-cap: "O tipo de aquecimento mais usado em cada freguesia."
+#| fig-alt: "Mapa das freguesias do continente. Quase todo o interior está a laranja, da lareira. O aquecimento central, a roxo, aparece no Alto Minho e em volta de Viseu e da Guarda. Os aparelhos móveis, a verde, dominam na região de Lisboa e no Alentejo. A cinzento claro, as freguesias onde o mais comum é não usar nenhum: Porto, Oeste e Algarve."
+guardar(p10_principal(), "post10_2_aquecimento_mais_usado.png")
+```
+
+O mapa engana um pouco, porque as freguesias grandes têm pouca gente. A lareira ganha em `r n_pt(p10$principal$n[p10$principal$principal == "lar"])` das `r n_pt(nrow(aq))` freguesias, mas nelas vive `r pct(p10$principal$p_pop[p10$principal$principal == "lar"])` da população. Nas `r n_pt(p10$principal$n[p10$principal$principal == "moveis"])` onde ganham os aparelhos móveis vive `r pct(p10$principal$p_pop[p10$principal$principal == "moveis"])`.
+
+```{r}
+#| label: p10-concelhos
+```
+
+```{r}
+#| label: fig-concelhos
+#| echo: false
+#| fig-cap: "Aquecimento que cada casa usa com mais frequência, em dez concelhos. Percentagem dos alojamentos de residência habitual."
+#| fig-alt: "Dez barras divididas por tipo de aquecimento. Na Pampilhosa da Serra 71 % das casas usam a lareira. Em Campo Maior 67 % usam aparelhos móveis. Em Peniche 48 % não usam nenhum. Em Lisboa metade usa aparelhos móveis."
+guardar(p10_concelhos(), "post10_3_dez_concelhos.png")
+```
+
+## Onde não se usa nenhum
+
+```{r}
+#| label: p10-mapa-nenhum
+```
+
+```{r}
+#| label: fig-nenhum
+#| echo: false
+#| fig-cap: "Casas de residência habitual que não usam nenhum aquecimento, por freguesia."
+#| fig-alt: "Mapa das freguesias do continente. Os valores mais altos estão na costa: em volta do Porto, no Oeste, em Sines, em Vila do Bispo e no sotavento algarvio. O interior tem os mais baixos."
+guardar(p10_mapa_nenhum(), "relatorio10_mapa_sem_aquecimento.png")
+```
+
+As casas sem aquecimento estão sobretudo na costa, onde o inverno é mais brando. Mas os Censos não perguntam porquê. Pode ser que não faça falta, que a casa não tenha com que se aquecer ou que não se ligue por causa do custo.
+
+## E a eletricidade?
+
+```{r}
+#| label: p10-inverno
+```
+
+```{r}
+#| label: fig-inverno
+#| echo: false
+#| fig-cap: "Subida do consumo diário em baixa tensão de dezembro a fevereiro, face a abril, maio e outubro, conforme o aquecimento mais usado na freguesia. O ponto junta todas as freguesias do grupo e a barra é a metade central das freguesias."
+#| fig-alt: "Quatro linhas. A subida de inverno é de 29 % onde domina o aquecimento central, 27 % onde dominam os aparelhos móveis, 23 % onde domina a lareira e 20 % onde o mais comum é não usar nenhum."
+guardar(p10_inverno(), "post10_4_inverno.png")
+```
+
+No conjunto do continente, o consumo de inverno em baixa tensão fica `r pct(p10$sobe)` acima do da primavera e do outono. A subida é maior onde o aquecimento mais comum é central ou de aparelhos móveis do que onde é a lareira. As diferenças são pequenas e as barras sobrepõem-se. Pela mediana das freguesias, a ordem muda: `r sobe("moveis", "mediana")` nos aparelhos móveis, `r sobe("nenhum", "mediana")` onde não se usa nenhum, `r sobe("central", "mediana")` no aquecimento central e `r sobe("lar", "mediana")` na lareira.
+
+O frio também conta, e não é igual em todo o lado. O aquecimento central é mais comum em zonas frias, como Bragança, Trancoso ou Vila Nova de Paiva, e por isso a comparação não separa o tipo de aquecimento do clima.
+
+## Cuidados de leitura
+
+- **Lareira não é sempre lenha.** Este indicador dos Censos 2021 não diz o que se queima. Em 2011 os Censos deram essa informação: `r pct(p10$lenha_2011)` das casas do continente que se aqueciam à lareira usavam madeira, carvão ou outro combustível sólido. E há lenha fora da lareira: a salamandra conta nos aparelhos fixos.
+- **Não se compara com 2011.** Em 2011, `r pct(p10$nenhum_2011)` das casas não tinham aquecimento e em 2021 são `r pct(p10$partes[["nenhum"]])` as que não usam nenhum. Mas a pergunta mudou: em 2011 era o principal aquecimento [disponível no alojamento](https://unstats.un.org/unsd/Demographic/sources/census/quest/PRT2011prLivingQuarterForm.pdf) e em 2021 é o que se [utiliza com mais frequência](https://www.ine.pt/scripts/censos_css_js/quest/PT_ma_Q_AgrDomesticoAlojamento_Censos2021_INE.pdf).
+- **Um só tipo por casa.** Conta-se o mais usado. Uma casa com lareira na sala e aquecedor no quarto aparece uma vez.
+- **Aparelhos móveis.** São aquecedores elétricos, a gás e outros. Não são todos elétricos.
+- **Baixa tensão.** O consumo da E-REDES inclui lojas, cafés, agricultura e iluminação das ruas, além das casas.
+- **Freguesias de 2021.** O mapa usa a divisão administrativa dos Censos, com `r n_pt(nrow(aq))` freguesias no continente.
+
+## Dados
+
+```{r}
+#| label: fontes
+#| echo: false
+#| results: asis
+fontes <- readr::read_csv("dados/fontes.csv", show_col_types = FALSE) |> filter(grepl("\\b10\\b", relatorios))
+cat(paste0("- ", fontes$citacao, collapse = "\n"))
+```
+
+O código, o registo da recolha e as tabelas tratadas estão no [repositório do projeto, no GitHub](https://github.com/tiagolafonso/economia-da-energia/tree/main/mapas-e-redes).

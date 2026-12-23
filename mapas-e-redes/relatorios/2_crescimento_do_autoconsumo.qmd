@@ -163,7 +163,7 @@ Esta regressão descreve os concelhos. Não identifica nenhum efeito, e os erros
 #| label: fontes
 #| echo: false
 #| results: asis
-fontes <- readr::read_csv("dados/fontes.csv", show_col_types = FALSE) |> filter(grepl("2", relatorios))
+fontes <- readr::read_csv("dados/fontes.csv", show_col_types = FALSE) |> filter(grepl("\\b2\\b", relatorios))
 cat(paste0("- ", fontes$citacao, collapse = "\n"))
 ```
 

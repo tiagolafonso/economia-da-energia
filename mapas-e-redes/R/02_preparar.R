@@ -6,6 +6,7 @@ suppressPackageStartupMessages({
   library(dplyr); library(tidyr); library(sf); library(terra); library(nanoparquet)
 })
 sf_use_s2(FALSE)
+options(scipen = 99)  # números por extenso nos CSV
 
 dir_brutos <- Sys.getenv("MAPAS_BRUTOS", "dados/brutos")
 dir_tratados <- "dados/tratados"
@@ -105,7 +106,7 @@ ve_freg <- ve |> filter(trimestre == ult_ve) |> summarise(ve_n = sum(n), .by = d
 # 5. Contratos ativos: servem para achar freguesias servidas por outros distribuidores ---
 cpe <- ler_eredes("20-caracterizacao-pes-contrato-ativo") |>
   transmute(dtmnfr = coddistritoconcelhofreguesia, tipo = tipo_de_instalacao, nivel = nivel_de_tensao, n = cpes)
-cpe_freg <- cpe |> summarise(cpe = sum(n), cpe_dom = sum(n[grepl("Dom", tipo)]), .by = dtmnfr)
+cpe_freg <- cpe |> summarise(cpe = sum(n), cpe_dom = sum(n[tipo == "Doméstico"]), .by = dtmnfr)
 
 # 6. Postes e postos de transformação -----------------------------------------------------
 postes <- ler_eredes("apoios-baixa-tensao")
@@ -130,22 +131,22 @@ ptd_freg <- ptd_tab |> filter(!is.na(dtmnfr)) |>
 
 # 7. Tabelas finais -----------------------------------------------------------------------
 # Em algumas freguesias do Norte e Centro a baixa tensão é de outro distribuidor (cooperativas
-# e outras entidades). Aí a E-REDES tem poucos contratos domésticos para as casas que existem,
-# e as taxas por habitante não têm leitura. Regra: menos de 0,4 contratos por alojamento.
+# e outras entidades). Aí a E-REDES tem poucos contratos para as casas que existem, e as taxas
+# por habitante não têm leitura. Regra: menos de 0,4 contratos, de qualquer tipo, por alojamento.
 tab_freg <- freguesias |> st_drop_geometry() |>
   left_join(pop_freg, by = "dtmnfr") |> left_join(upac_freg, by = "dtmnfr") |>
   left_join(ve_freg, by = "dtmnfr") |> left_join(cpe_freg, by = "dtmnfr") |>
   left_join(postes_freg, by = "dtmnfr") |> left_join(ptd_freg, by = "dtmnfr") |>
   mutate(across(pop:ptd_80, \(x) coalesce(x, 0)),
-         outro_distribuidor = cpe_dom / aloj < 0.4, area_km2 = round(area_km2, 4),
+         outro_distribuidor = cpe / aloj < 0.4, area_km2 = round(area_km2, 4),
          upac_kw = round(upac_kw, 2)) |>
-  select(-cpe) |> arrange(dtmnfr)
+  arrange(dtmnfr)
 message("Freguesias servidas por outro distribuidor: ", sum(tab_freg$outro_distribuidor))
 
 tab_conc <- concelhos |> st_drop_geometry() |> mutate(area_km2 = round(area_km2, 4)) |>
   left_join(tab_freg |>
               mutate(dtmn = substr(dtmnfr, 1, 4), pop_outro_distribuidor = if_else(outro_distribuidor, pop, 0)) |>
-              summarise(across(c(pop, aloj, edif, edif_baixos, familias, ve_n, cpe_dom, postes, ptd, ptd_80,
+              summarise(across(c(pop, aloj, edif, edif_baixos, familias, ve_n, cpe, cpe_dom, postes, ptd, ptd_80,
                                  pop_outro_distribuidor), sum),
                         .by = dtmn), by = "dtmn") |> arrange(dtmn)
 
@@ -280,6 +281,100 @@ f21 <- st_as_sf(f21)["dtmnfr21"] |> st_cast("MULTIPOLYGON", warn = FALSE)
 f21 <- rmapshaper::ms_simplify(f21, keep = 0.02, keep_shapes = TRUE) |> st_make_valid() |> st_set_precision(1)
 conferir("Limites: freguesias de 2021", nrow(f21), 2882)
 st_write(f21, limites, "freguesias_2021", quiet = TRUE)
+
+# 15. Contadores inteligentes -------------------------------------------------------------------
+# Contratos domésticos e não domésticos em baixa tensão normal, com e sem contador inteligente. Por
+# concelho em todos os meses e por freguesia só no último, porque os códigos mudaram em 2026.
+emi <- ler_eredes("21-contadores-de-energia") |>
+  transmute(data = as.Date(data), dtmn = coddistritoconcelho, dtmnfr = coddistritoconcelhofreguesia,
+            tem = inclui_emi == "Sim", n = cpes)
+ult_emi <- max(emi$data)
+contar_emi <- function(d, chave) d |> summarise(com = sum(n[tem]), sem = sum(n[!tem]), .by = all_of(chave)) |>
+  arrange(across(all_of(chave)))
+emi_conc_mes <- emi |> filter(dtmn %in% concelhos$dtmn) |> contar_emi(c("data", "dtmn"))
+emi_freg <- emi |> filter(data == ult_emi, dtmnfr %in% freguesias$dtmnfr) |> contar_emi("dtmnfr")
+btn <- cpe |> filter(nivel == "Baixa Tensão Normal", tipo %in% c("Doméstico", "Não Doméstico"))
+conferir("Contadores: concelhos com dados em todos os meses", nrow(emi_conc_mes), 278 * n_distinct(emi$data))
+conferir("Contadores no último mês: iguais aos contratos domésticos e não domésticos em BTN",
+         sum(emi$n[emi$data == ult_emi]), sum(btn$n), tolerancia = 100)
+conferir("Contadores no último mês em freguesias sem par na CAOP 2025",
+         sum(emi$n[emi$data == ult_emi]) - sum(emi_freg$com, emi_freg$sem), 0, tolerancia = 100)
+gravar(emi_conc_mes, "contadores_concelho_mes.csv"); gravar(emi_freg, "contadores_freguesia.csv")
+
+# 16. Aquecimento das casas (Censos 2021) ---------------------------------------------------------
+# Tipo de aquecimento usado com mais frequência em cada alojamento de residência habitual, nas
+# freguesias de 2021. Junta-se o consumo de inverno em baixa tensão (dezembro a fevereiro) face ao de
+# abril, maio e outubro, em kWh por dia. O índice é a mediana de cinco invernos.
+dias_do_mes <- function(ano, mes) c(31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)[mes] + (mes == 2 & ano %% 4 == 0)
+ler_ine <- function(ficheiro) {
+  x <- jsonlite::fromJSON(file.path(dir_brutos, ficheiro), simplifyVector = FALSE)[[1]]
+  bind_rows(lapply(x$Dados[[1]], \(l) as_tibble(l[!vapply(l, is.null, logical(1))]))) |> mutate(valor = as.numeric(valor))
+}
+tipos_aq <- c("T" = "total", "1" = "central", "2" = "lareira", "3" = "recuperador", "4" = "moveis", "5" = "fixos", "6" = "nenhum")
+aq <- ler_ine("ine_0011526_aquecimento_2021.json") |> filter(geocod %in% freg21$dtmnfr21) |>
+  transmute(dtmnfr21 = geocod, tipo = tipos_aq[dim_3], valor) |>
+  pivot_wider(names_from = tipo, values_from = valor, values_fill = 0) |> select(dtmnfr21, all_of(unname(tipos_aq)))
+estacoes <- mensal_bt |> filter(ano %in% 2020:2025, mes %in% c(12, 1, 2, 4, 5, 10)) |>
+  mutate(estacao = if_else(mes %in% c(12, 1, 2), "inverno", "meia"), inverno_de = if_else(mes == 12, ano + 1L, ano),
+         dias = dias_do_mes(ano, mes)) |> filter(inverno_de %in% 2021:2025)
+sazonal <- estacoes |> summarise(kwh = sum(kwh), .by = c(dtmnfr21, inverno_de, estacao, mes, dias)) |>
+  summarise(dia = sum(kwh) / sum(dias), .by = c(dtmnfr21, inverno_de, estacao)) |>
+  pivot_wider(names_from = estacao, values_from = dia)
+inverno <- sazonal |> summarise(kwh_dia_inverno = round(mean(inverno), 1), kwh_dia_meia = round(mean(meia), 1),
+                                indice_inverno = round(100 * median(inverno / meia), 4), .by = dtmnfr21)
+tab_aq <- tab_agosto |> select(dtmnfr21, freguesia, concelho, distrito, pop, outro_distribuidor) |>
+  left_join(aq, by = "dtmnfr21") |> left_join(inverno, by = "dtmnfr21") |> arrange(dtmnfr21)
+conferir("Aquecimento: alojamentos iguais aos de residência habitual da BGRI", sum(tab_aq$total), sum(freg21$habituais))
+conferir("Aquecimento: soma dos tipos igual ao total em todas as freguesias",
+         sum(rowSums(tab_aq[unname(tipos_aq[-1])]) != tab_aq$total), 0)
+gravar(tab_aq, "aquecimento_freguesia.csv")
+# Em 2011 os Censos perguntaram também a fonte de energia. Serve para saber o que ardia nas lareiras.
+aq11 <- ler_ine("ine_0006297_aquecimento_2011.json") |> filter(geocod == "1") |> transmute(aquecimento = dim_3_t, energia = dim_4_t, alojamentos = valor)
+gravar(aq11, "aquecimento_2011_continente.csv")
+
+# 17. Energia renovável injetada na rede e consumo, por concelho e mês -------------------------------
+# A injeção inclui a das centrais com bombagem. O consumo junta todos os níveis de tensão. A E-REDES
+# guarda numa categoria OUTROS, por distrito, o consumo que não pode mostrar por concelho.
+injetada <- ler_eredes("dataset36_energia_injectada_rede") |>
+  transmute(ano = as.integer(ano), mes = as.integer(mes), dtmn = con_code, rede = if_else(fonte == "REN", "transporte", "distribuicao"),
+            kwh = coalesce(energia_injetada, 0))
+anos_inj <- sort(unique(injetada$ano))
+mensal <- ler_eredes("3-consumos-faturados-por-municipio-ultimos-10-anos") |>
+  transmute(ano = as.integer(ano), mes = as.integer(mes), dtmn = coddistritoconcelho, distrito, kwh = energia_ativa_kwh) |>
+  filter(ano %in% anos_inj)
+energia <- mensal |> filter(dtmn %in% concelhos$dtmn) |> summarise(consumo = round(sum(kwh)), .by = c(ano, mes, dtmn)) |>
+  left_join(injetada |> summarise(kwh = round(sum(kwh)), .by = c(ano, mes, dtmn, rede)) |>
+              pivot_wider(names_from = rede, values_from = kwh, names_prefix = "injetada_"), by = c("ano", "mes", "dtmn")) |>
+  mutate(across(starts_with("injetada"), \(x) coalesce(x, 0))) |>
+  select(ano, mes, dtmn, injetada_distribuicao, injetada_transporte, consumo) |> arrange(ano, mes, dtmn)
+sem_concelho <- mensal |> filter(!dtmn %in% concelhos$dtmn) |> summarise(consumo = round(sum(kwh)), .by = c(ano, distrito)) |> arrange(ano, distrito)
+twh <- function(x) round(sum(x) / 1e9, 2)
+em_2025 <- filter(energia, ano == 2025)
+conferir("Energia e consumo: concelhos com dados em todos os meses", nrow(energia), 278 * 12 * length(anos_inj))
+conferir("Energia injetada fora dos concelhos (kWh)", sum(injetada$kwh) - sum(energia$injetada_distribuicao, energia$injetada_transporte), 0, tolerancia = 1e4)
+conferir("Energia injetada em 2025 (TWh; APREN, com dados da REN: renovável 36,95 e bombagem 4,08)",
+         twh(c(em_2025$injetada_distribuicao, em_2025$injetada_transporte)), 41.03, tolerancia = 3)
+conferir("Miranda do Douro, rede de transporte, 2025 (GWh; APREN: Miranda, Picote e Picote II, 2090)",
+         round(sum(em_2025$injetada_transporte[em_2025$dtmn == "0406"]) / 1e6), 2090, tolerancia = 2)
+conferir("Consumo de 2025 sem concelho atribuído (% do total)",
+         round(100 * sum(sem_concelho$consumo[sem_concelho$ano == 2025]) / sum(mensal$kwh[mensal$ano == 2025]), 2), 0, tolerancia = 2)
+gravar(energia, "energia_concelho_mes.csv"); gravar(sem_concelho, "consumo_sem_concelho.csv")
+
+# 18. Continuidade de serviço ------------------------------------------------------------------------
+# SAIDI: minutos por ano sem luz, em média, por cliente de baixa tensão. SAIFI: número de interrupções.
+# Contam as interrupções com mais de 3 minutos, previstas e acidentais. Os eventos que a ERSE
+# classifica como excecionais, como o apagão de 28 de abril de 2025, não entram.
+clientes_bt <- cpe |> filter(grepl("Baixa", nivel)) |> mutate(dtmn = substr(dtmnfr, 1, 4)) |>
+  summarise(contratos_bt = sum(n), .by = dtmn)
+continuidade <- ler_eredes("12-continuidade-de-servico-indicadores-gerais-de-continuidade-de-servico") |>
+  filter(zona_rqs == "Concelho") |>
+  transmute(ano = as.integer(ano), dtmn = codigo_concelho, saidi_bt = round(saidi_bt_min, 4), saifi_bt = round(saifi_bt_num, 4)) |>
+  left_join(clientes_bt, by = "dtmn") |> arrange(ano, dtmn)
+conferir("Continuidade: concelhos com dados em todos os anos", nrow(continuidade), 278 * n_distinct(continuidade$ano))
+c25 <- filter(continuidade, ano == 2025)
+conferir("SAIDI BT de 2025, média pelos contratos (minutos; ERSE, sem eventos excecionais: 87,83)",
+         round(weighted.mean(c25$saidi_bt, c25$contratos_bt), 2), 87.83, tolerancia = 1)
+gravar(continuidade, "continuidade_concelho_ano.csv")
 
 write.csv(bind_rows(validacao), "dados/validacao.csv", row.names = FALSE, fileEncoding = "UTF-8")
 if (!all(bind_rows(validacao)$ok)) stop("Há validações falhadas: ver dados/validacao.csv")

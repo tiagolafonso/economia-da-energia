@@ -28,6 +28,7 @@ n_pt <- function(x, casas = 0) {
   sub("^-", "\u2212", s)
 }
 pct <- function(x, casas = 0) paste0(n_pt(100 * x, casas), "\u00a0%")
+enumerar <- function(x) if (length(x) < 2) paste(x) else paste(paste(head(x, -1), collapse = ", "), "e", tail(x, 1))
 
 # Cores ------------------------------------------------------------------------------------
 # Uma cor por assunto, igual em todas as figuras: pessoas a azul, autoconsumo a laranja,
@@ -74,6 +75,21 @@ tema_grafico <- function() {
                               margin = margin(b = 6)))
 }
 
+# Versão escura, para os temas da noite
+noite <- "#0b0f14"; claro <- "#f3efe6"; claro_2 <- "#a9b0b8"; linha_noite <- "#232c36"; ouro <- "#ffcf5c"; gelo <- "#6fb1e8"
+tema_noite <- function() {
+  tema_base(noite, claro, claro_2) +
+    theme(legend.title = element_text(colour = claro), legend.text = element_text(colour = claro_2))
+}
+tema_noite_grafico <- function() {
+  tema_noite() + theme(
+    axis.text = element_text(size = 9.5, colour = claro_2),
+    axis.title.x = element_text(size = 10, colour = claro_2, margin = margin(t = 6)),
+    axis.title.y = element_text(size = 10, colour = claro_2, angle = 90, margin = margin(r = 6)),
+    panel.grid.major = element_line(colour = linha_noite, linewidth = 0.3),
+    strip.text = element_text(family = letra_forte, size = 11.5, colour = claro, hjust = 0, margin = margin(b = 6)))
+}
+
 # Gravação: 2160 x 2700 píxeis (4:5), o formato vertical do LinkedIn ------------------------
 largura <- 5.4; altura <- 6.75; ppp <- 400
 mostrar <- function(ficheiro) {
@@ -103,9 +119,20 @@ ler_tratado <- function(nome) {
   readr::read_csv(file.path("dados/tratados", nome), show_col_types = FALSE, progress = FALSE,
                   col_types = readr::cols(.default = readr::col_guess()),
                   locale = readr::locale(encoding = "UTF-8")) |>
-    mutate(across(any_of("dtmnfr"), \(x) formatC(as.character(x), width = 6, flag = "0")),
+    mutate(across(any_of(c("dtmnfr", "dtmnfr21")), \(x) formatC(as.character(x), width = 6, flag = "0")),
            across(any_of("dtmn"), \(x) formatC(as.character(x), width = 4, flag = "0")))
 }
+# Consumo nacional: kWh em cada quarto de hora passam a MW médios. `q` é o número do quarto de
+# hora (0 a 95); a hora extra do dia em que o relógio atrasa fica de fora.
+ler_carga <- function() {
+  nanoparquet::read_parquet("dados/tratados/consumo_nacional_15min.parquet") |> as_tibble() |>
+    mutate(q = as.integer(substr(hora, 1, 2)) * 4L + as.integer(substr(hora, 4, 5)) %/% 15L,
+           dia_semana = as.POSIXlt(data)$wday, ano = as.integer(format(data, "%Y")),
+           mes = as.integer(format(data, "%m")), dia = as.integer(format(data, "%d")),
+           across(c(bt, mt, at, mat, total), \(x) 4 * x / 1000)) |>
+    filter(q < 96)
+}
+hora_q <- function(q) sprintf("%02d:%02d", (q %/% 4) %% 24, (q %% 4) * 15)
 ler_limites <- function(camada) st_read("dados/tratados/limites.gpkg", camada, quiet = TRUE)
 
 # Relevo em 3D com o rayshader -------------------------------------------------------------

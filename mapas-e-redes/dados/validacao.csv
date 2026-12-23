@@ -12,3 +12,14 @@
 "Postes: soma das freguesias igual ao ficheiro",2994636,2994636,0,TRUE
 "Postes na matriz de 250 m",2994636,2994636,0,TRUE
 "População na matriz de 1 km",9855908.99999978,9855909,500,TRUE
+"Luminárias em freguesias sem par na CAOP 2025",3036,0,5000,TRUE
+"Luminárias: soma dos concelhos igual ao ficheiro",3420374,3420374,0,TRUE
+"Consumo nacional: dias incompletos",4,0,5,TRUE
+"Consumo nacional: dias em falta",0,0,0,TRUE
+"Consumo nacional, 1.º trimestre de 2025 (TWh; REN: 14,1)",14.09,14.1,0.1,TRUE
+"Consumo mensal: concelhos com dados em todos os meses",19738,19738,0,TRUE
+"Consumo mensal em BT fora dos concelhos (%, categoria OUTROS)",9e-04,0,0.01,TRUE
+"Agosto: freguesias de 2021 na tabela",2882,2882,0,TRUE
+"Agosto: freguesias sem consumo em BT que não são de outro distribuidor",0,0,0,TRUE
+"Agosto: população das freguesias de 2021",9855909,9855909,0,TRUE
+"Limites: freguesias de 2021",2882,2882,0,TRUE

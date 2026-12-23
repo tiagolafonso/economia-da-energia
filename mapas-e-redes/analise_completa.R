@@ -3,8 +3,8 @@
 # Tiago L. Afonso, https://github.com/tiagolafonso/economia-da-energia
 #
 # Como correr: pôr este ficheiro numa pasta vazia, fazer dela a pasta de trabalho e correr tudo.
-# Descarrega cerca de 430 MB para dados/brutos e grava as figuras em figuras/.
-# Os quatro relevos em 3D são a parte lenta. Para um ensaio rápido: Sys.setenv(MAPAS_AMOSTRAS = "16")
+# Descarrega cerca de 450 MB para dados/brutos e grava as figuras em figuras/.
+# Os relevos em 3D são a parte lenta. Para um ensaio rápido: Sys.setenv(MAPAS_AMOSTRAS = "16")
 #
 # Ficheiro gerado por R/99_montar_script_unico.R. Alterar os ficheiros da pasta R/, não este.
 
@@ -48,6 +48,7 @@ n_pt <- function(x, casas = 0) {
   sub("^-", "\u2212", s)
 }
 pct <- function(x, casas = 0) paste0(n_pt(100 * x, casas), "\u00a0%")
+enumerar <- function(x) if (length(x) < 2) paste(x) else paste(paste(head(x, -1), collapse = ", "), "e", tail(x, 1))
 
 # Cores ------------------------------------------------------------------------------------
 # Uma cor por assunto, igual em todas as figuras: pessoas a azul, autoconsumo a laranja,
@@ -94,6 +95,21 @@ tema_grafico <- function() {
                               margin = margin(b = 6)))
 }
 
+# Versão escura, para os temas da noite
+noite <- "#0b0f14"; claro <- "#f3efe6"; claro_2 <- "#a9b0b8"; linha_noite <- "#232c36"; ouro <- "#ffcf5c"; gelo <- "#6fb1e8"
+tema_noite <- function() {
+  tema_base(noite, claro, claro_2) +
+    theme(legend.title = element_text(colour = claro), legend.text = element_text(colour = claro_2))
+}
+tema_noite_grafico <- function() {
+  tema_noite() + theme(
+    axis.text = element_text(size = 9.5, colour = claro_2),
+    axis.title.x = element_text(size = 10, colour = claro_2, margin = margin(t = 6)),
+    axis.title.y = element_text(size = 10, colour = claro_2, angle = 90, margin = margin(r = 6)),
+    panel.grid.major = element_line(colour = linha_noite, linewidth = 0.3),
+    strip.text = element_text(family = letra_forte, size = 11.5, colour = claro, hjust = 0, margin = margin(b = 6)))
+}
+
 # Gravação: 2160 x 2700 píxeis (4:5), o formato vertical do LinkedIn ------------------------
 largura <- 5.4; altura <- 6.75; ppp <- 400
 mostrar <- function(ficheiro) {
@@ -123,9 +139,20 @@ ler_tratado <- function(nome) {
   readr::read_csv(file.path("dados/tratados", nome), show_col_types = FALSE, progress = FALSE,
                   col_types = readr::cols(.default = readr::col_guess()),
                   locale = readr::locale(encoding = "UTF-8")) |>
-    mutate(across(any_of("dtmnfr"), \(x) formatC(as.character(x), width = 6, flag = "0")),
+    mutate(across(any_of(c("dtmnfr", "dtmnfr21")), \(x) formatC(as.character(x), width = 6, flag = "0")),
            across(any_of("dtmn"), \(x) formatC(as.character(x), width = 4, flag = "0")))
 }
+# Consumo nacional: kWh em cada quarto de hora passam a MW médios. `q` é o número do quarto de
+# hora (0 a 95); a hora extra do dia em que o relógio atrasa fica de fora.
+ler_carga <- function() {
+  nanoparquet::read_parquet("dados/tratados/consumo_nacional_15min.parquet") |> as_tibble() |>
+    mutate(q = as.integer(substr(hora, 1, 2)) * 4L + as.integer(substr(hora, 4, 5)) %/% 15L,
+           dia_semana = as.POSIXlt(data)$wday, ano = as.integer(format(data, "%Y")),
+           mes = as.integer(format(data, "%m")), dia = as.integer(format(data, "%d")),
+           across(c(bt, mt, at, mat, total), \(x) 4 * x / 1000)) |>
+    filter(q < 96)
+}
+hora_q <- function(q) sprintf("%02d:%02d", (q %/% 4) %% 24, (q %% 4) * 15)
 ler_limites <- function(camada) st_read("dados/tratados/limites.gpkg", camada, quiet = TRUE)
 
 # Relevo em 3D com o rayshader -------------------------------------------------------------
@@ -170,7 +197,8 @@ texto <- function(x, y, rotulo, tamanho = 10, cor = tinta, familia = letra, h = 
 
 # Descarrega os dados de origem e regista cada ficheiro em dados/registo_recolha.csv
 # (endereço, data de acesso, bytes, SHA-256, edição e licença).
-# Só volta a descarregar o que faltar. Para refazer a recolha: MAPAS_ATUALIZAR=sim
+# Só volta a descarregar o que faltar. Para refazer a recolha toda: MAPAS_ATUALIZAR=sim
+# Para refazer só um conjunto, escrever o identificador: MAPAS_ATUALIZAR=consumo-total-nacional
 
 suppressPackageStartupMessages({
   library(httr2)
@@ -179,7 +207,8 @@ suppressPackageStartupMessages({
 
 dir_brutos <- Sys.getenv("MAPAS_BRUTOS", "dados/brutos")
 ficheiro_registo <- "dados/registo_recolha.csv"
-atualizar <- tolower(Sys.getenv("MAPAS_ATUALIZAR", "nao")) == "sim"
+atualizar <- strsplit(tolower(Sys.getenv("MAPAS_ATUALIZAR", "nao")), ",")[[1]]
+refazer <- function(ficheiro) "sim" %in% atualizar || any(vapply(atualizar, grepl, logical(1), x = ficheiro, fixed = TRUE))
 dir.create(dir_brutos, recursive = TRUE, showWarnings = FALSE)
 
 ods <- "https://e-redes.opendatasoft.com/api/explore/v2.1/catalog/datasets"
@@ -191,7 +220,10 @@ eredes <- tibble::tribble(
   "postos_carregamento_ves",              "",                  "Pontos de ligação para carregamento de veículos elétricos, por trimestre e freguesia",
   "postos-transformacao-distribuicao",    "",                  "Postos de transformação de distribuição, com coordenadas",
   "apoios-baixa-tensao",                  "",                  "Apoios (postes) da rede de baixa tensão, com coordenadas",
-  "20-caracterizacao-pes-contrato-ativo", "ultimo_mes",        "Pontos de entrega com contrato ativo, por freguesia (só o último mês)"
+  "20-caracterizacao-pes-contrato-ativo", "ultimo_mes",        "Pontos de entrega com contrato ativo, por freguesia (só o último mês)",
+  "cadastro_iluminacao_publica",          "",                  "Luminárias de iluminação pública, por freguesia e tipo de lâmpada",
+  "consumo-total-nacional",               "",                  "Consumo nacional de 15 em 15 minutos, por nível de tensão",
+  "3-consumos-faturados-por-municipio-ultimos-10-anos", "",    "Consumo mensal por freguesia e nível de tensão"
 )
 
 outros <- tibble::tribble(
@@ -222,7 +254,7 @@ registar <- function(linha) {
 
 descarregar <- function(url, ficheiro, fonte, conjunto, descricao, licenca, edicao = "", filtro = "") {
   destino <- file.path(dir_brutos, ficheiro)
-  if (file.exists(destino) && !atualizar) {
+  if (file.exists(destino) && !refazer(ficheiro)) {
     message("já existe: ", ficheiro)
     return(invisible(destino))
   }
@@ -332,9 +364,10 @@ bgri_simples <- tempfile(fileext = ".gpkg")
 gdal_utils("vectortranslate", abrir_zip("BGRI21_CONT.zip"), bgri_simples, options = c(
   "-nlt", "MULTIPOLYGON", "-nlt", "CONVERT_TO_LINEAR", "-sql", paste(
     "SELECT DTMN21, DTMNFR21, N_INDIVIDUOS, N_ALOJAMENTOS_FAMILIARES, N_EDIFICIOS_CLASSICOS,",
-    "N_EDIFICIOS_1_OU_2_PISOS, N_AGREGADOS_DOMESTICOS_PRIVADOS, geom FROM BGRI21_CONT")))
+    "N_EDIFICIOS_1_OU_2_PISOS, N_AGREGADOS_DOMESTICOS_PRIVADOS, N_ALOJAMENTOS_FAM_CLASS_RHABITUAL,",
+    "N_ALOJAMENTOS_FAM_CLASS_VAGOS_OU_RESID_SECUNDARIA, geom FROM BGRI21_CONT")))
 bgri <- st_read(bgri_simples, quiet = TRUE) |> st_transform(crs_pt)
-names(bgri)[1:7] <- c("dtmn21", "dtmnfr21", "pop", "aloj", "edif", "edif_baixos", "familias")
+names(bgri)[1:9] <- c("dtmn21", "dtmnfr21", "pop", "aloj", "edif", "edif_baixos", "familias", "habituais", "vagos_ou_secundarios")
 ponto <- suppressWarnings(st_point_on_surface(st_make_valid(bgri)))
 dentro <- st_intersects(ponto, freguesias)
 idx <- vapply(dentro, \(i) if (length(i)) i[1] else NA_integer_, integer(1))
@@ -478,6 +511,84 @@ recortes <- lapply(seq_len(nrow(centros)), \(i) {
 }) |> bind_rows()
 gravar(recortes, "postes_recortes.csv")
 print(count(recortes, local))
+
+# 11. Luminárias de iluminação pública ------------------------------------------------------
+# É uma fotografia do mês da recolha. Em parte do cadastro a tecnologia não está definida (em
+# Lisboa, em quase todo), por isso o peso do LED é sempre sobre as luminárias com tecnologia.
+lum <- ler_eredes("cadastro_iluminacao_publica") |>
+  transmute(dtmn = coddistritoconcelho, dtmnfr = coddistritoconcelhofreguesia, lum = luminarias,
+            kw = coalesce(potencia_instalada_total, 0) / 1000,
+            tipo = case_when(tipo_de_lampada == "LED" ~ "led", tipo_de_lampada == "Sódio" ~ "sodio",
+                             grepl("definido", tipo_de_lampada) ~ "nd", TRUE ~ "outras"))
+alargar <- function(d, chave) d |> summarise(lum = sum(lum), kw = round(sum(kw), 2), .by = all_of(c(chave, "tipo"))) |>
+  pivot_wider(names_from = tipo, values_from = c(lum, kw), values_fill = 0) |>
+  mutate(lum = lum_led + lum_sodio + lum_outras + lum_nd, .after = 1) |> select(-kw_nd) |> arrange(.data[[chave]])
+lum_freg <- lum |> filter(dtmnfr %in% freguesias$dtmnfr) |> alargar("dtmnfr")
+lum_conc <- alargar(lum, "dtmn")
+conferir("Luminárias em freguesias sem par na CAOP 2025", sum(lum$lum) - sum(lum_freg$lum), 0, tolerancia = 5000)
+conferir("Luminárias: soma dos concelhos igual ao ficheiro", sum(lum_conc$lum), sum(lum$lum))
+gravar(lum_freg, "luminarias_freguesia.csv"); gravar(lum_conc, "luminarias_concelho.csv")
+
+# 12. Consumo nacional de 15 em 15 minutos ----------------------------------------------------
+# A hora é a hora legal e marca o fim de cada quarto de hora. No dia em que a hora adianta, o
+# ficheiro traz a zero a hora que não existe: sai daqui. No dia em que atrasa há 100 quartos.
+nacional <- ler_eredes("consumo-total-nacional") |>
+  transmute(data = as.Date(date), hora = time, across(c(bt, mt, at, mat, total), \(x) as.integer(round(x)))) |>
+  filter(total > 0) |> distinct() |> arrange(data, hora)
+por_dia <- count(nacional, data)
+hora_muda <- as.Date(c("2023-03-26", "2024-03-31", "2025-03-30", "2026-03-29", "2023-10-29", "2024-10-27", "2025-10-26", "2026-10-25"))
+conferir("Consumo nacional: dias incompletos", sum(por_dia$n != 96 & !por_dia$data %in% c(hora_muda, max(por_dia$data))), 0, tolerancia = 5)
+conferir("Consumo nacional: dias em falta", as.integer(diff(range(nacional$data))) + 1 - nrow(por_dia), 0)
+conferir("Consumo nacional, 1.º trimestre de 2025 (TWh; REN: 14,1)",
+         round(sum(nacional$total[nacional$data >= "2025-01-01" & nacional$data <= "2025-03-31"]) / 1e9, 2), 14.1, tolerancia = 0.1)
+nanoparquet::write_parquet(nacional, file.path(dir_tratados, "consumo_nacional_15min.parquet"), compression = "zstd")
+
+# 13. Consumo mensal em baixa tensão -----------------------------------------------------------
+mensal_bt <- ler_eredes("3-consumos-faturados-por-municipio-ultimos-10-anos") |>
+  filter(nivel_de_tensao == "Baixa Tensão") |>
+  transmute(ano = as.integer(ano), mes = as.integer(mes), dtmn = coddistritoconcelho,
+            dtmnfr21 = coddistritoconcelhofreguesia, nome = freguesia, kwh = energia_ativa_kwh)
+bt_conc_mes <- mensal_bt |> filter(dtmn %in% concelhos$dtmn) |>
+  summarise(kwh = round(sum(kwh)), .by = c(ano, mes, dtmn)) |> arrange(ano, mes, dtmn)
+conferir("Consumo mensal: concelhos com dados em todos os meses", nrow(bt_conc_mes), 278 * nrow(distinct(mensal_bt, ano, mes)))
+conferir("Consumo mensal em BT fora dos concelhos (%, categoria OUTROS)",
+         round(100 * (1 - sum(bt_conc_mes$kwh) / sum(mensal_bt$kwh)), 4), 0, tolerancia = 0.01)
+gravar(bt_conc_mes, "consumo_bt_concelho_mes.csv")
+
+# Agosto face à média de julho e setembro, por dia, em cinco verões (2021 a 2025). Usa-se a
+# divisão de freguesias de 2021, a mesma dos Censos e a dos dados da E-REDES até abril de 2026. O
+# índice é a mediana dos cinco anos, para que um mês fora do normal não mande no resultado.
+dias_mes <- c("7" = 31, "8" = 31, "9" = 30)
+freg21 <- censos |> mutate(outro = dtmnfr %in% tab_freg$dtmnfr[tab_freg$outro_distribuidor]) |>
+  summarise(outro_distribuidor = sum(aloj[outro]) > 0.5 * sum(aloj), pop = sum(pop), aloj = sum(aloj),
+            habituais = sum(habituais), vagos_ou_secundarios = sum(vagos_ou_secundarios), .by = dtmnfr21)
+verao <- mensal_bt |> filter(ano %in% 2021:2025, mes %in% 7:9) |>
+  summarise(dia = sum(kwh) / dias_mes[[as.character(mes[1])]], .by = c(dtmnfr21, ano, mes)) |>
+  pivot_wider(names_from = mes, values_from = dia, names_prefix = "m") |> mutate(julset = (m7 + m9) / 2)
+agosto <- verao |> summarise(kwh_dia_agosto = round(mean(m8), 1), kwh_dia_julset = round(mean(julset), 1),
+                             indice = round(100 * median(m8 / julset), 4), .by = dtmnfr21) |>
+  left_join(verao |> transmute(dtmnfr21, ano, i = round(100 * m8 / julset, 4)) |>
+              pivot_wider(names_from = ano, values_from = i, names_prefix = "indice_"), by = "dtmnfr21")
+nomes21 <- ler_eredes("3-consumos-faturados-por-municipio-ultimos-10-anos") |> filter(ano == "2025") |>
+  distinct(dtmnfr21 = coddistritoconcelhofreguesia, nome = freguesia) |> distinct(dtmnfr21, .keep_all = TRUE) |>
+  left_join(st_drop_geometry(freguesias) |> select(dtmnfr21 = dtmnfr, freguesia), by = "dtmnfr21") |>
+  mutate(freguesia = coalesce(freguesia, nome)) |> select(-nome)
+tab_agosto <- freg21 |> left_join(agosto, by = "dtmnfr21") |> left_join(nomes21, by = "dtmnfr21") |>
+  mutate(dtmn = substr(dtmnfr21, 1, 4)) |> left_join(st_drop_geometry(concelhos) |> select(dtmn, concelho, distrito), by = "dtmn") |>
+  relocate(freguesia, concelho, distrito, .after = dtmnfr21) |> relocate(outro_distribuidor, .after = last_col()) |> select(-dtmn) |> arrange(dtmnfr21)
+sem_bt <- filter(tab_agosto, is.na(indice))
+message("Freguesias de 2021 sem consumo em BT na E-REDES: ", nrow(sem_bt), " (", paste0(sem_bt$freguesia, ", ", sem_bt$concelho, collapse = "; "), ")")
+conferir("Agosto: freguesias de 2021 na tabela", nrow(tab_agosto), 2882)
+conferir("Agosto: freguesias sem consumo em BT que não são de outro distribuidor", sum(!sem_bt$outro_distribuidor), 0)
+conferir("Agosto: população das freguesias de 2021", sum(tab_agosto$pop), pop_continente)
+gravar(tab_agosto, "agosto_freguesia.csv")
+
+# 14. Limites das freguesias de 2021, a partir das subsecções dos Censos -----------------------
+f21 <- terra::aggregate(terra::vect(bgri["dtmnfr21"]), by = "dtmnfr21", count = FALSE)
+f21 <- st_as_sf(f21)["dtmnfr21"] |> st_cast("MULTIPOLYGON", warn = FALSE)
+f21 <- rmapshaper::ms_simplify(f21, keep = 0.02, keep_shapes = TRUE) |> st_make_valid() |> st_set_precision(1)
+conferir("Limites: freguesias de 2021", nrow(f21), 2882)
+st_write(f21, limites, "freguesias_2021", quiet = TRUE)
 
 write.csv(bind_rows(validacao), "dados/validacao.csv", row.names = FALSE, fileEncoding = "UTF-8")
 if (!all(bind_rows(validacao)$ok)) stop("Há validações falhadas: ver dados/validacao.csv")
@@ -1060,12 +1171,7 @@ p4 <- list(total = sum(freg$postes), pop = sum(freg$pop), por_poste = sum(freg$p
            denso = slice_max(conc, por_km2, n = 1))
 
 # p4-estilo
-noite <- "#0b0f14"; claro <- "#f3efe6"; claro_2 <- "#a9b0b8"
 rampa_postes <- c("#33270b", "#6b4d0b", "#a87608", "#f2a600", "#ffcf5c", "#fff4d6")
-tema_noite <- function() {
-  tema_base(noite, claro, claro_2) +
-    theme(legend.title = element_text(colour = claro), legend.text = element_text(colour = claro_2))
-}
 
 # p4-pontos
 p4_pontos <- function() {
@@ -1148,4 +1254,598 @@ if (!isTRUE(getOption("knitr.in.progress"))) {
   guardar(p4_relevo(), "post4_2_relevo.jpg")
   guardar(p4_razao(), "post4_3_mais_postes_do_que_pessoas.png")
   guardar(p4_recortes(), "post4_4_recortes.png")
+}
+
+################################################################################################
+# Post 5: a noite de Natal
+################################################################################################
+
+
+# p5-dados
+# Consumo em baixa tensão (casas e pequenos negócios), em MW. A hora marca o fim de cada
+# quarto de hora. A noite de Natal vai das 0h de 24 às 24h de 25 de dezembro (q de 0 a 191).
+# Dia normal: dias úteis de 9 a 21 de dezembro do mesmo ano.
+carga <- ler_carga()
+anos_natal <- carga |> filter(mes == 12, dia == 25) |> count(ano) |> filter(n == 96) |> pull(ano)
+normais <- carga |> filter(ano %in% anos_natal, mes == 12, dia %in% 9:21, dia_semana %in% 1:5)
+duas_vezes <- function(d) bind_rows(d, mutate(d, q = q + 96L))
+natal <- bind_rows(carga |> filter(ano %in% anos_natal, mes == 12, dia == 24),
+                   carga |> filter(ano %in% anos_natal, mes == 12, dia == 25) |> mutate(q = q + 96L)) |>
+  select(ano, q, natal = bt) |>
+  left_join(normais |> summarise(normal = mean(bt), .by = c(ano, q)) |> duas_vezes(), by = c("ano", "q"))
+media_natal <- natal |> summarise(natal = mean(natal), normal = mean(normal), .by = q) |>
+  mutate(dif = natal / normal - 1) |> arrange(q)
+
+# p5-numeros
+ponta <- function(q, x) q[which.max(x)]
+picos_normais <- normais |> summarise(q = ponta(q, bt), .by = data)
+p5 <- list(
+  anos = anos_natal, n_normais = nrow(picos_normais),
+  n_normais_20h = sum(picos_normais$q %in% 80:81),
+  pico = natal |> filter(q < 96) |> summarise(q = ponta(q, natal), .by = ano) |> mutate(hora = hora_q(q)),
+  pico_medio = with(filter(media_natal, q < 96), ponta(q, natal)),
+  pico_normal = with(filter(media_natal, q < 96), ponta(q, normal)),
+  menos = media_natal |> filter(q %in% 80:96) |> slice_min(dif, n = 1),
+  mais = media_natal |> filter(q %in% 96:120) |> slice_max(dif, n = 1),
+  as_2h = filter(media_natal, q == 104))
+p5$menos_ano <- natal |> filter(q == p5$menos$q) |> mutate(dif = natal / normal - 1)
+p5$as_2h_ano <- natal |> filter(q == 104) |> mutate(dif = natal / normal - 1)
+
+# p5-curva
+horas_x <- function(de, ate, passo = 3) scale_x_continuous(
+  breaks = seq(de, ate, 4 * passo), labels = \(q) paste0((q / 4) %% 24, "h"), expand = expansion(c(0.01, 0.02)))
+brilho <- function(...) list(geom_line(..., linewidth = 5, alpha = 0.10), geom_line(..., linewidth = 3, alpha = 0.18))
+periodo_natal <- if (length(anos_natal) > 1) paste("Média de", min(anos_natal), "a", max(anos_natal)) else as.character(anos_natal)
+p5_curva <- function() {
+  d <- filter(media_natal, q >= 48, q <= 120)
+  v <- function(k, serie) d[[serie]][d$q == k]
+  k1 <- p5$pico_medio; k2 <- p5$pico_normal; k3 <- p5$menos$q; k4 <- 104
+  nota <- function(x, y, forte, fraco, h = 0) list(
+    annotate("text", x = x, y = y, label = forte, family = letra_forte, size = 12 / .pt, hjust = h, vjust = 0, colour = claro),
+    annotate("text", x = x, y = y - 50, label = fraco, family = letra, size = 9.5 / .pt, hjust = h, vjust = 1, colour = claro_2, lineheight = 1.05))
+  ggplot(d, aes(q)) +
+    geom_ribbon(aes(ymin = pmin(natal, normal), ymax = natal), fill = ouro, alpha = 0.22) +
+    geom_ribbon(aes(ymin = natal, ymax = pmax(natal, normal)), fill = gelo, alpha = 0.22) +
+    geom_line(aes(y = normal), colour = claro_2, linewidth = 0.8) +
+    brilho(aes(y = natal), colour = ouro) + geom_line(aes(y = natal), colour = ouro, linewidth = 1.3) +
+    annotate("point", x = c(k1, k3, k4), y = c(v(k1, "natal"), v(k3, "natal"), v(k4, "natal")), colour = claro, size = 2.6) +
+    annotate("point", x = k2, y = v(k2, "normal"), colour = claro_2, size = 2.2) +
+    nota(k1 - 2, v(k1, "natal") + 290, hora_q(k1), "pico da noite de Natal", 1) +
+    nota(k2 + 2, v(k2, "normal") + 200, hora_q(k2), "pico de um dia normal") +
+    nota(k3 - 2.5, v(k3, "natal") - 480, paste0(n_pt(100 * p5$menos$dif), "\u00a0%"), paste0("às ", hora_q(k3), ",\nface ao normal"), 1) +
+    nota(k4 + 2, v(k4, "natal") + 260, paste0("+", n_pt(100 * p5$as_2h$dif), "\u00a0%"), "às 2 da manhã") +
+    annotate("text", x = 49, y = v(52, "natal") + 210, label = "24 para 25\nde dezembro", family = letra_forte, size = 10.5 / .pt, hjust = 0, vjust = 0, lineheight = 1, colour = ouro) +
+    annotate("text", x = 49, y = v(60, "normal") - 160, label = "dia útil normal\nde dezembro", family = letra, size = 10 / .pt, hjust = 0, vjust = 1, lineheight = 1.05, colour = claro_2) +
+    horas_x(48, 120) +
+    scale_y_continuous(limits = c(2150, 6250), breaks = seq(3000, 6000, 1000), labels = \(x) n_pt(x), expand = expansion(c(0, 0))) +
+    labs(title = "Na noite de Natal, o pico\nchega uma hora mais cedo",
+         subtitle = paste0("Consumo de eletricidade em baixa tensão (casas e pequenos negócios),\nem MW. ", periodo_natal, "."),
+         x = NULL, y = NULL,
+         caption = rodape("E-REDES (consumo total nacional)", "Dia normal: média dos dias úteis de 9 a 21 de dezembro dos mesmos anos.")) +
+    tema_noite_grafico() + theme(panel.grid.major.x = element_blank())
+}
+
+# p5-anos
+p5_anos <- function() {
+  d <- filter(natal, q >= 64, q <= 112)
+  pk <- p5$pico |> left_join(natal, by = c("ano", "q"))
+  pn <- natal |> filter(q < 96) |> slice_max(normal, n = 1, by = ano)
+  ggplot(d, aes(q)) +
+    geom_ribbon(aes(ymin = pmin(natal, normal), ymax = natal), fill = ouro, alpha = 0.22) +
+    geom_ribbon(aes(ymin = natal, ymax = pmax(natal, normal)), fill = gelo, alpha = 0.22) +
+    geom_line(aes(y = normal), colour = claro_2, linewidth = 0.7) + geom_line(aes(y = natal), colour = ouro, linewidth = 1.2) +
+    geom_point(data = pk, aes(y = natal), colour = claro, size = 2.2) + geom_point(data = pn, aes(y = normal), colour = claro_2, size = 1.9) +
+    geom_text(data = pk, aes(y = natal + 330, label = hora_q(q)), family = letra_forte, size = 10.5 / .pt, colour = ouro, hjust = 0.75) +
+    geom_text(data = pn, aes(y = normal + 330, label = hora_q(q)), family = letra_forte, size = 10.5 / .pt, colour = claro_2, hjust = 0.1) +
+    facet_wrap(~ano, ncol = 1) + horas_x(64, 112, 2) +
+    scale_y_continuous(limits = c(2300, 6700), breaks = seq(3000, 6000, 1000), labels = \(x) n_pt(x), expand = expansion(c(0, 0))) +
+    labs(title = paste0(c("Um ano", "Dois anos", "Três anos", "Quatro anos", "Cinco anos")[length(anos_natal)], ",\na mesma noite"),
+         subtitle = "Baixa tensão, em MW. A dourado, a noite de 24 para 25 de dezembro.\nA cinzento, o dia útil normal de dezembro do mesmo ano.",
+         x = NULL, y = NULL, caption = rodape("E-REDES (consumo total nacional)", "Os pontos marcam o pico de cada curva.")) +
+    tema_noite_grafico() + theme(panel.grid.major.x = element_blank(), panel.spacing.y = unit(14, "pt"))
+}
+
+# p5-diferenca
+p5_diferenca <- function() {
+  d <- filter(media_natal, q >= 24, q <= 120)
+  r <- tibble(q = c(p5$menos$q, 104), dif = c(p5$menos$dif, p5$as_2h$dif)) |>
+    mutate(rotulo = paste0(if_else(dif > 0, "+", ""), n_pt(100 * dif), "\u00a0%"))
+  ggplot(d, aes(q, dif)) +
+    geom_col(aes(fill = dif > 0), width = 0.82) +
+    geom_hline(yintercept = 0, colour = claro_2, linewidth = 0.4) +
+    geom_text(data = r, aes(label = rotulo, vjust = if_else(dif > 0, -0.7, 1.6)), family = letra_forte, size = 13 / .pt, colour = claro) +
+    scale_fill_manual(values = c("TRUE" = ouro, "FALSE" = gelo), guide = "none") +
+    annotate("text", x = 68, y = 0.185, label = "ao fim da tarde,\nmais do que o normal", family = letra, size = 10 / .pt, colour = claro_2, lineheight = 1.05) +
+    annotate("text", x = 69, y = -0.105, label = "à hora do jantar,\nmenos", family = letra, size = 10 / .pt, colour = claro_2, lineheight = 1.05, hjust = 0.5) +
+    annotate("text", x = 87, y = 0.245, label = "de madrugada,\nmais outra vez", family = letra, size = 10 / .pt, colour = claro_2, lineheight = 1.05, hjust = 0.5) +
+    horas_x(24, 120) +
+    scale_y_continuous(labels = \(x) paste0(if_else(round(x, 2) > 0, "+", ""), n_pt(abs(round(100 * x)) * sign(round(x, 2))), "\u00a0%"), breaks = seq(-0.2, 0.3, 0.1), limits = c(-0.23, 0.31)) +
+    labs(title = paste0("Às ", hora_q(p5$menos$q), ", menos ", n_pt(-100 * p5$menos$dif), "\u00a0%.\nÀs duas da manhã, mais ", n_pt(100 * p5$as_2h$dif), "\u00a0%."),
+         subtitle = paste0("Baixa tensão na noite de Natal face a um dia útil normal de dezembro,\nde 15 em 15 minutos. ", periodo_natal, "."),
+         x = NULL, y = NULL, caption = rodape("E-REDES (consumo total nacional)", "Dia normal: média dos dias úteis de 9 a 21 de dezembro dos mesmos anos.")) +
+    tema_noite_grafico() + theme(panel.grid.major.x = element_blank())
+}
+
+# p5-dezembro
+p5_dezembro <- function(a = max(anos_natal)) {
+  d <- carga |> filter(ano == a, mes == 12)
+  nomes <- c("dom", "seg", "ter", "qua", "qui", "sex", "sáb")
+  dias <- d |> distinct(dia, dia_semana) |> mutate(r = paste0(nomes[dia_semana + 1], " ", dia))
+  ggplot(d, aes(q, dia, fill = bt)) +
+    geom_raster() +
+    scale_fill_gradientn(colours = c("#0d1b2e", "#1f4668", "#4d7f9e", "#e0a93b", "#ffdf8c", "#fff8e4"), name = "MW",
+                         labels = \(x) n_pt(x), guide = guide_colourbar(barwidth = unit(120, "pt"), barheight = unit(7, "pt"))) +
+    scale_y_reverse(breaks = dias$dia, labels = dias$r, expand = expansion(0)) +
+    scale_x_continuous(breaks = seq(0, 96, 16) - 0.5, labels = \(q) paste0((q + 0.5) / 4, "h"), expand = expansion(0)) +
+    labs(title = paste("Dezembro de", a, "numa imagem"),
+         subtitle = "Consumo em baixa tensão. Cada linha é um dia, cada coluna um quarto\nde hora. Procurem o 24, o 25 e o 31.",
+         x = NULL, y = NULL, caption = rodape("E-REDES (consumo total nacional)")) +
+    tema_noite_grafico() +
+    theme(panel.grid.major = element_blank(), legend.position = "top", legend.justification = 0, legend.title.position = "left",
+          legend.title = element_text(vjust = 1), axis.text.y = element_text(size = 8, hjust = 1, margin = margin(r = 4)))
+}
+
+# p5-ano-novo
+anos_ano_novo <- carga |> filter(mes == 1, dia == 1) |> count(ano) |> filter(n == 96, (ano - 1) %in% carga$ano) |> pull(ano) - 1L
+ano_novo <- bind_rows(carga |> filter(ano %in% anos_ano_novo, mes == 12, dia == 31) |> transmute(ano, q, bt),
+                      carga |> filter((ano - 1L) %in% anos_ano_novo, mes == 1, dia == 1) |> transmute(ano = ano - 1L, q = q + 96L, bt)) |>
+  left_join(normais |> summarise(normal = mean(bt), .by = c(ano, q)) |> duas_vezes(), by = c("ano", "q")) |> filter(!is.na(normal))
+media_ano_novo <- ano_novo |> summarise(bt = mean(bt), normal = mean(normal), .by = q) |> mutate(dif = bt / normal - 1) |> arrange(q)
+p5$ano_novo_2h <- filter(media_ano_novo, q == 104)$dif
+p5$ano_novo_pico <- hora_q(with(filter(media_ano_novo, q < 96), ponta(q, bt)))
+p5_ano_novo <- function() {
+  d <- filter(media_ano_novo, q >= 64, q <= 124) |> left_join(select(media_natal, q, natal), by = "q")
+  ggplot(d, aes(q)) +
+    geom_line(aes(y = normal), colour = claro_2, linewidth = 0.8) +
+    geom_line(aes(y = natal), colour = ouro, linewidth = 0.9, alpha = 0.55) +
+    brilho(aes(y = bt), colour = "#e58fd0") + geom_line(aes(y = bt), colour = "#e58fd0", linewidth = 1.3) +
+    annotate("text", x = 78, y = 6320, label = "31 de dezembro para 1 de janeiro", family = letra_forte, size = 10.5 / .pt, colour = "#e58fd0", hjust = 0.35) +
+    annotate("text", x = 86.5, y = 3950, label = "24 para 25", family = letra, size = 10 / .pt, colour = ouro, hjust = 1) +
+    annotate("text", x = 110, y = 2170, label = "dia útil normal", family = letra, size = 10 / .pt, colour = claro_2, hjust = 0.5) +
+    annotate("point", x = 104, y = d$bt[d$q == 104], colour = claro, size = 2.6) +
+    annotate("text", x = 105.5, y = d$bt[d$q == 104] + 260, label = paste0("+", n_pt(100 * p5$ano_novo_2h), "\u00a0% às 2 da manhã"), family = letra_forte, size = 11 / .pt, colour = claro, hjust = 0) +
+    horas_x(64, 124, 2) +
+    scale_y_continuous(limits = c(1950, 6500), breaks = seq(3000, 6000, 1000), labels = \(x) n_pt(x), expand = expansion(c(0, 0))) +
+    labs(title = "Na passagem de ano,\na rede adormece mais tarde",
+         subtitle = paste0("Consumo em baixa tensão, em MW. ", periodo_natal, "."),
+         x = NULL, y = NULL, caption = rodape("E-REDES (consumo total nacional)", "Dia normal: média dos dias úteis de 9 a 21 de dezembro dos mesmos anos.")) +
+    tema_noite_grafico() + theme(panel.grid.major.x = element_blank())
+}
+
+# p5-gravar
+if (!isTRUE(getOption("knitr.in.progress"))) {
+  guardar(p5_curva(), "post5_1_noite_de_natal.png")
+  guardar(p5_diferenca(), "post5_2_diferenca.png")
+  guardar(p5_anos(), "post5_3_tres_anos.png")
+  guardar(p5_dezembro(), "post5_4_dezembro.png")
+  guardar(p5_ano_novo(), "relatorio5_ano_novo.png")
+}
+
+################################################################################################
+# Post 6: candeeiros, LED e lâmpadas de sódio
+################################################################################################
+
+
+# p6-dados
+# Luminárias de iluminação pública do cadastro da E-REDES, em dezembro de 2026. O peso do LED e
+# do sódio é sobre as luminárias com tecnologia conhecida. Onde mais de um quarto está por
+# definir (Lisboa, Oeiras e outros), não se calcula.
+pesos_lum <- function(d) d |>
+  mutate(conhecidas = lum_led + lum_sodio + lum_outras, por_definir = lum_nd / lum,
+         p_led = if_else(por_definir > 0.25 | conhecidas == 0, NA, lum_led / conhecidas),
+         p_sodio = if_else(is.na(p_led), NA, lum_sodio / conhecidas))
+freg <- ler_tratado("freguesias.csv") |>
+  left_join(ler_tratado("luminarias_freguesia.csv"), by = "dtmnfr") |>
+  mutate(across(starts_with(c("lum", "kw_")), \(x) coalesce(x, 0))) |> pesos_lum() |>
+  mutate(razao = if_else(outro_distribuidor, NA, lum / pop),
+         across(c(p_led, p_sodio), \(x) if_else(outro_distribuidor, NA, x)))
+conc <- ler_tratado("concelhos.csv") |> left_join(ler_tratado("luminarias_concelho.csv"), by = "dtmn") |>
+  pesos_lum() |> mutate(razao = lum / pop)
+mapa_lum <- ler_limites("freguesias") |> left_join(freg, by = "dtmnfr")
+mapa_conc <- ler_limites("concelhos")
+
+# p6-numeros
+servidas <- filter(freg, !outro_distribuidor)
+mais <- filter(servidas, lum > pop)
+soma <- colSums(select(conc, starts_with(c("lum", "kw_")), conhecidas))
+potencia <- tibble(tipo = c("LED", "Sódio", "Outras lâmpadas"), n = soma[c("lum_led", "lum_sodio", "lum_outras")],
+                   kw = soma[c("kw_led", "kw_sodio", "kw_outras")]) |> mutate(w = 1000 * kw / n)
+p6 <- list(total = soma[["lum"]], hab_por_lum = sum(conc$pop) / soma[["lum"]], p_led = soma[["lum_led"]] / soma[["conhecidas"]],
+           p_nd = soma[["lum_nd"]] / soma[["lum"]], por_trocar = soma[["lum_sodio"]] + soma[["lum_outras"]],
+           freg_mais = nrow(mais), area_mais = sum(mais$area_km2) / sum(servidas$area_km2), pop_mais = sum(mais$pop) / sum(servidas$pop),
+           tambem_postes = sum(mais$postes > mais$pop), rho = cor(servidas$razao, servidas$postes / servidas$pop, method = "spearman"),
+           w_led = potencia$w[1], w_sodio = potencia$w[2],
+           conc_led = sum(conc$p_led >= 0.99, na.rm = TRUE), conc_nd = filter(conc, is.na(p_led)) |> arrange(desc(por_definir)),
+           max_freg = slice_max(servidas, razao, n = 1), max_conc = slice_max(conc, razao, n = 1), min_conc = slice_min(conc, razao, n = 1))
+p6$mw_a_menos <- (sum(potencia$kw[2:3]) - p6$por_trocar * p6$w_led / 1000) / 1000
+
+# p6-vizinhos
+# Que parte das diferenças entre freguesias é diferença entre concelhos, e cinco pares de vizinhos
+com_led <- freg |> filter(!is.na(p_led)) |> mutate(dtmn = substr(dtmnfr, 1, 4))
+media_led <- weighted.mean(com_led$p_led, com_led$conhecidas)
+entre <- com_led |> summarise(m = weighted.mean(p_led, conhecidas), n = sum(conhecidas), .by = dtmn)
+p6$entre_concelhos <- sum(entre$n * (entre$m - media_led)^2) / sum(com_led$conhecidas * (com_led$p_led - media_led)^2)
+vizinhos <- tibble(a = c("Covilhã", "Póvoa de Varzim", "Almada", "Montijo", "Manteigas"),
+                   b = c("Fundão", "Vila do Conde", "Seixal", "Alcochete", "Seia")) |>
+  mutate(led_a = conc$p_led[match(a, conc$concelho)], led_b = conc$p_led[match(b, conc$concelho)])
+
+# p6-relevo
+# Altura e cor: peso das lâmpadas de sódio, por freguesia. Onde já é tudo LED, o mapa é plano e
+# branco. Onde falta trocar, sobe e fica laranja.
+cortes_luz <- c(0, 0.05, 0.15, 0.30, 0.50, 0.75, 1)
+nomes_luz <- c("até 5 %", "5 a 15 %", "15 a 30 %", "30 a 50 %", "50 a 75 %", "mais de 75 %")
+cores_luz <- c("#f2f6fb", "#f7e3c4", "#fbc98a", "#fca94f", "#f58518", "#c85a00")
+sem_luz <- "#59636e"
+fazer_relevo_p6 <- function(ficheiro = "figuras/_relevo_post6.png", ...) {
+  v <- terra::vect(mapa_lum)
+  molde <- terra::rast(terra::ext(v) + 1000, resolution = 500, crs = "EPSG:3763")
+  dentro <- !is.na(matriz_mapa(terra::rasterize(v, molde)))
+  s <- matriz_mapa(terra::rasterize(v, molde, "p_sodio"))
+  k <- matrix(c("#dfe6ee", "#f2dcb8", "#fbc27a", "#ffa03c", "#ff7f0e", "#e35f00")[cut(s, cortes_luz, labels = FALSE, include.lowest = TRUE)], nrow(s))
+  k[is.na(s)] <- sem_luz
+  z <- s; z[is.na(z)] <- 0; z <- z + 0.05; z[!dentro] <- NA; k[!dentro] <- NA
+  relevo_3d(aparar(z, dentro), aparar(k, dentro), ficheiro, exagero = 120, theta = -12, phi = 42, zoom = 0.79,
+            luz_int = 230, ambiente = "#5a5a5a", ...)
+}
+p6_relevo <- function(ficheiro = "figuras/_relevo_post6.png") {
+  leg <- tibble(nome = nomes_luz, cor = cores_luz, x = 0.035 + 0.158 * (0:5))
+  tela_3d(ficheiro, noite, sobe = 0.022) +
+    texto(0.035, 0.972, "Onde a noite ainda\né cor de laranja", 22, claro, letra_forte, entre = 1) +
+    texto(0.035, 0.862, "Quanto mais alto e mais laranja, mais lâmpadas de sódio\npor trocar na iluminação pública. A branco, quase tudo LED.", 10.5, claro_2, entre = 1.15) +
+    annotate("rect", xmin = leg$x, xmax = leg$x + 0.150, ymin = 0.136, ymax = 0.150, fill = leg$cor) +
+    texto(leg$x, 0.128, leg$nome, 9, claro_2) +
+    texto(0.035, 0.176, "Peso das lâmpadas de sódio, por freguesia", 10, claro, letra_forte) +
+    texto(0.035, 0.092, rodape("E-REDES (iluminação pública, dez. 2026), DGT (CAOP 2025)",
+      "A cinzento, freguesias sem tecnologia no cadastro ou de outro distribuidor."), 8, claro_2, entre = 1.25)
+}
+
+# p6-mapa-sodio
+p6_mapa_sodio <- function() {
+  mapa_lum |> mutate(classe = cut(p_sodio, cortes_luz, nomes_luz, include.lowest = TRUE)) |>
+    ggplot() + geom_sf(aes(fill = classe), colour = NA) +
+    geom_sf(data = mapa_conc, fill = NA, colour = noite, linewidth = 0.12) +
+    scale_fill_manual(values = setNames(cores_luz, nomes_luz), na.value = sem_luz, drop = FALSE, name = "Lâmpadas\nde sódio",
+                      labels = \(x) ifelse(is.na(x), "sem dados", x),
+                      guide = guide_legend(keyheight = unit(12, "pt"), keywidth = unit(14, "pt"))) +
+    coord_sf(xlim = c(-268000, 312000), ylim = c(-301000, 277000), expand = FALSE, datum = NA) +
+    labs(title = "Onde a noite ainda\né cor de laranja",
+         subtitle = paste0("Peso das lâmpadas de sódio na iluminação pública, por freguesia.\nNo continente, ", pct(p6$p_led),
+                           " das luminárias com tecnologia conhecida são LED."),
+         caption = rodape("E-REDES (iluminação pública, dez. 2026), DGT (CAOP 2025)",
+                          "Sem dados: tecnologia por definir em mais de um quarto das luminárias, ou outro distribuidor.")) +
+    tema_noite() + theme(legend.position = "inside", legend.position.inside = c(1, 0.02), legend.justification = c(1, 0))
+}
+
+# p6-mapa-razao
+p6_mapa_razao <- function() {
+  cortes <- c(0, 0.1, 0.25, 0.5, 1, 2, Inf)
+  nomes <- c("menos de 10", "10 a 25", "25 a 50", "50 a 100", "100 a 200", "200 ou mais")
+  cores <- c("#1d2a38", "#2c4258", "#45647f", "#6f92ac", "#f2a600", "#ffe08a")
+  mapa_lum |> mutate(classe = cut(razao, cortes, nomes, include.lowest = TRUE)) |>
+    ggplot() + geom_sf(aes(fill = classe), colour = NA) +
+    geom_sf(data = mapa_conc, fill = NA, colour = noite, linewidth = 0.12) +
+    scale_fill_manual(values = setNames(cores, nomes), na.value = "#4a4a4a", drop = FALSE, name = "Candeeiros por\n100 habitantes",
+                      labels = \(x) ifelse(is.na(x), "outro distribuidor", x),
+                      guide = guide_legend(keyheight = unit(12, "pt"), keywidth = unit(14, "pt"))) +
+    coord_sf(xlim = c(-268000, 312000), ylim = c(-301000, 277000), expand = FALSE, datum = NA) +
+    labs(title = paste0("Em ", n_pt(p6$freg_mais), " freguesias há mais\ncandeeiros do que pessoas"),
+         subtitle = paste0("A amarelo, as freguesias com mais de um candeeiro por habitante.\nSão ", pct(p6$area_mais),
+                           " do território e ", pct(p6$pop_mais, 1), " da população."),
+         caption = rodape("E-REDES (iluminação pública, dez. 2026), INE (Censos 2021), DGT (CAOP 2025)")) +
+    tema_noite() + theme(legend.position = "inside", legend.position.inside = c(1, 0.02), legend.justification = c(1, 0))
+}
+
+# p6-ranking
+p6_ranking <- function(n = 12) {
+  d <- conc |> filter(!is.na(p_led)) |> slice_min(p_led, n = n) |>
+    mutate(falta = 1 - p_led, concelho = forcats::fct_reorder(concelho, falta))
+  ggplot(d, aes(y = concelho)) +
+    geom_col(aes(x = 1), fill = "#e9f0f8", width = 0.62) +
+    geom_col(aes(x = falta), fill = "#f58518", width = 0.62) +
+    geom_text(aes(x = falta, label = pct(falta)), family = letra_forte, size = 10.5 / .pt, hjust = 1.15, colour = noite) +
+    scale_x_continuous(expand = expansion(0), labels = NULL, breaks = NULL) +
+    labs(title = "Os concelhos com\nmenos luz LED",
+         subtitle = paste0("A laranja, a parte das luminárias que ainda não é LED. A branco, a que já é.\nEm ", n_pt(p6$conc_led),
+                           " concelhos, o LED já é 99 % ou mais."),
+         x = NULL, y = NULL,
+         caption = rodape("E-REDES (iluminação pública, dez. 2026)",
+                          paste0("Só luminárias com tecnologia conhecida. Ficam de fora ", enumerar(p6$conc_nd$concelho), ",\nonde mais de um quarto está por definir no cadastro."))) +
+    tema_noite_grafico() + theme(panel.grid.major = element_blank(), axis.text.y = element_text(size = 11, colour = claro, hjust = 1, margin = margin(r = 6)))
+}
+
+# p6-potencia
+p6_potencia <- function() {
+  d <- potencia |> filter(tipo != "Outras lâmpadas") |> mutate(tipo = factor(tipo, c("Sódio", "LED")))
+  ggplot(d, aes(w, forcats::fct_rev(tipo))) +
+    geom_col(aes(fill = tipo), width = 0.5) +
+    geom_text(aes(label = paste0(n_pt(w), " W")), family = letra_forte, size = 24 / .pt, hjust = -0.12, colour = claro) +
+    geom_text(aes(x = 0, label = paste0(tipo, ": ", n_pt(n), " luminárias")), family = letra, size = 11 / .pt, hjust = 0, nudge_y = 0.34, colour = claro_2) +
+    annotate("text", x = 0, y = 0.42, hjust = 0, vjust = 1, family = letra, size = 11.5 / .pt, colour = claro_2, lineheight = 1.15,
+             label = paste0("Ainda há ", n_pt(p6$por_trocar), " luminárias que não são LED. Com a potência\nmédia das LED, a potência instalada desceria ", n_pt(p6$mw_a_menos), " MW.")) +
+    scale_fill_manual(values = c("Sódio" = "#f58518", LED = "#e9f0f8"), guide = "none") +
+    scale_x_continuous(limits = c(0, 145), expand = expansion(0), labels = NULL) +
+    scale_y_discrete(labels = NULL, expand = expansion(add = c(0.95, 0.5))) +
+    labs(title = paste0("Um candeeiro de sódio\ntem a potência de ", n_pt(p6$w_sodio / p6$w_led, 1), " de LED"),
+         subtitle = "Potência média de cada luminária da iluminação pública, em watts.",
+         x = NULL, y = NULL,
+         caption = rodape("E-REDES (iluminação pública, dez. 2026)", "Potência instalada a dividir pelo número de luminárias de cada tecnologia.")) +
+    tema_noite_grafico() + theme(panel.grid.major = element_blank())
+}
+
+# p6-gravar
+if (!isTRUE(getOption("knitr.in.progress"))) {
+  if (!file.exists("figuras/_relevo_post6.png") || Sys.getenv("MAPAS_REFAZER_3D") == "sim") fazer_relevo_p6()
+  guardar(p6_relevo(), "post6_1_relevo.jpg")
+  guardar(p6_mapa_razao(), "post6_2_mais_candeeiros_do_que_pessoas.png")
+  guardar(p6_ranking(), "post6_3_menos_led.png")
+  guardar(p6_potencia(), "post6_4_potencia.png")
+  guardar(p6_mapa_sodio(), "relatorio6_mapa_sodio.png")
+}
+
+################################################################################################
+# Post 7: o apagão de 28 de abril de 2025
+################################################################################################
+
+
+# p7-dados
+# A hora marca o fim de cada quarto de hora (q de 0 a 191: 28 e 29 de abril). A segunda-feira
+# normal é a média de 7 e 14 de abril e de 5 e 12 de maio. A de 21 de abril, a seguir à Páscoa, fica de fora.
+carga <- ler_carga()
+dia_apagao <- as.Date("2025-04-28")
+segundas <- as.Date(c("2025-04-07", "2025-04-14", "2025-05-05", "2025-05-12"))
+niveis <- c(bt = "Baixa tensão", mt = "Média tensão", alta = "Alta e muito alta tensão")
+dois_dias <- function(d) bind_rows(filter(carga, data %in% d), filter(carga, data %in% (d + 1)) |> mutate(q = q + 96L)) |>
+  mutate(alta = at + mat) |> summarise(across(c(bt, mt, at, mat, alta, total), mean), .by = q) |> arrange(q)
+ap <- inner_join(dois_dias(dia_apagao), dois_dias(segundas), by = "q", suffix = c("", "_n"))
+recuperacao <- bind_rows(lapply(c(names(niveis), "total"), \(n) tibble(q = ap$q, nivel = n, mw = ap[[n]], parte = ap[[n]] / ap[[paste0(n, "_n")]])))
+
+# p7-numeros
+chega <- function(n, l) with(filter(recuperacao, nivel == n, q >= 48), min(q[parte >= l]))
+quando <- function(q) paste0(hora_q(q), if (q >= 96) " de 29 de abril" else "")
+# Nível do consumo nas horas antes do apagão (das 9:00 às 11:30), face às outras segundas-feiras
+manha <- sum(ap$total[ap$q %in% 37:46]) / sum(ap$total_n[ap$q %in% 37:46])
+fora <- filter(ap, q >= 47, q <= 95)
+p7 <- list(antes = ap$total[ap$q == 46], meio = ap$total[ap$q == 47], depois = ap$total[ap$q == 48],
+           minimo = ap |> filter(q %in% 47:95) |> slice_min(total, n = 1, with_ties = FALSE),
+           meia_noite = ap$total[ap$q == 95] / ap$total_n[ap$q == 95],
+           metade = sapply(c(total = "total", setNames(names(niveis), names(niveis))), chega, l = 0.5),
+           manha = manha, gwh_dia = sum(ap$total[ap$q < 96]) / 4000, gwh_normal = sum(ap$total_n[ap$q < 96]) / 4000,
+           a_menos = sum(fora$total_n - fora$total) / 4000, a_menos_ajustado = sum(manha * fora$total_n - fora$total) / 4000)
+
+# p7-linhas
+p7_linhas <- function(de = as.Date("2025-04-01"), ate = as.Date("2025-05-31"), altura_dia = 9) {
+  d <- carga |> filter(data >= de, data <= ate) |> arrange(data, q) |>
+    mutate(base = -as.integer(data - de), topo = base + altura_dia * total / 7400,
+           cor = if_else(dia_semana %in% c(0, 6), "#7d6122", "#d9a238"))
+  meses <- c("abr", "mai")
+  eixo <- tibble(data = as.Date(c("2025-04-01", "2025-04-15", "2025-05-15", "2025-05-31"))) |>
+    mutate(y = -as.integer(data - de) + altura_dia * 0.55, r = paste(format(data, "%e") |> trimws(), meses[as.integer(format(data, "%m")) - 3]))
+  ye <- -as.integer(dia_apagao - de) + altura_dia * 0.55
+  ggplot(d, aes(q)) +
+    geom_ribbon(aes(ymin = base, ymax = topo, group = data, colour = cor), fill = noite, linewidth = 0.42, outline.type = "upper") +
+    geom_line(data = filter(d, data == dia_apagao), aes(y = topo), colour = noite, linewidth = 3.4) +
+    geom_line(data = filter(d, data == dia_apagao), aes(y = topo), colour = "#ffffff", linewidth = 1.35) +
+    scale_colour_identity() +
+    geom_text(data = eixo, aes(x = -2, y = y, label = r), family = letra, size = 9 / .pt, hjust = 1, colour = claro_2) +
+    annotate("text", x = -2, y = ye, label = "28 abr", family = letra_forte, size = 11 / .pt, hjust = 1, colour = claro) +
+    scale_x_continuous(breaks = seq(0, 96, 16), labels = \(q) paste0(q / 4, "h"), limits = c(-13, 97), expand = expansion(0)) +
+    scale_y_continuous(expand = expansion(add = c(0.5, 0.5))) +
+    labs(title = "Cada linha é um dia.\nHá um que não é como os outros.",
+         subtitle = "Consumo de eletricidade em Portugal continental, em abril e maio de 2025.\nA branco, o dia do apagão.",
+         x = NULL, y = NULL, caption = rodape("E-REDES (consumo total nacional)", "A altura de cada linha é o consumo, em MW. Fins de semana em tom mais escuro.")) +
+    tema_noite_grafico() + theme(panel.grid.major = element_blank(), axis.text.y = element_blank())
+}
+
+# p7-dia
+cores_nivel <- c(bt = "#ffcf5c", mt = "#f58518", alta = "#6fb1e8")
+p7_dia <- function() {
+  d <- ap |> filter(q <= 95) |> select(q, all_of(names(niveis))) |> pivot_longer(-q, names_to = "nivel", values_to = "mw") |>
+    mutate(nivel = factor(nivel, c("alta", "mt", "bt")))
+  meia <- p7$metade[["total"]]
+  ggplot() +
+    geom_area(data = d, aes(q, mw, fill = nivel), alpha = 0.92) +
+    geom_line(data = filter(ap, q <= 95), aes(q, total_n), colour = claro, linewidth = 0.7, linetype = "42") +
+    scale_fill_manual(values = cores_nivel, guide = "none") +
+    annotate("text", x = c(20, 20, 20), y = c(900, 2450, 3640), label = c("Baixa tensão", "Média tensão", "Alta e muito alta"),
+             family = letra_forte, size = 10 / .pt, colour = noite) +
+    annotate("text", x = 62, y = 6750, label = "segunda-feira normal", family = letra, size = 10 / .pt, colour = claro) +
+    annotate("segment", x = 46.2, xend = 46.2, y = 0, yend = 7450, colour = claro, linewidth = 0.4) +
+    annotate("text", x = 45.2, y = 7450, label = "11:33", family = letra_forte, size = 13 / .pt, colour = claro, hjust = 1, vjust = 1) +
+    annotate("text", x = 50, y = 1000, label = paste0(n_pt(p7$depois), " MW\nàs 12:00"), family = letra_forte, size = 13 / .pt, colour = claro, hjust = 0, lineheight = 1) +
+    annotate("text", x = meia - 2, y = ap$total[ap$q == meia] + 420, label = paste0("metade do normal\nàs ", hora_q(meia)), family = letra, size = 10 / .pt, colour = claro_2, hjust = 1, lineheight = 1.05) +
+    annotate("point", x = meia, y = ap$total[ap$q == meia], colour = claro, size = 2.4) +
+    scale_x_continuous(breaks = seq(0, 96, 16), labels = \(q) paste0(q / 4, "h"), expand = expansion(c(0, 0.01))) +
+    scale_y_continuous(limits = c(0, 7600), breaks = seq(2000, 6000, 2000), labels = \(x) n_pt(x), expand = expansion(0)) +
+    labs(title = paste0("De ", n_pt(p7$antes), " para ", n_pt(p7$depois), " MW\nem meia hora"),
+         subtitle = "Consumo de eletricidade em Portugal continental a 28 de abril de 2025,\nde 15 em 15 minutos, em MW.",
+         x = NULL, y = NULL, caption = rodape("E-REDES (consumo total nacional)", "Segunda-feira normal: média de 7 e 14 de abril e de 5 e 12 de maio de 2025.")) +
+    tema_noite_grafico() + theme(panel.grid.major.x = element_blank())
+}
+
+# p7-regresso
+p7_regresso <- function() {
+  d <- recuperacao |> filter(nivel != "total", q >= 42, q <= 144) |> mutate(nivel = factor(nivel, names(niveis)))
+  m <- tibble(nivel = factor(names(niveis), names(niveis)), q = unname(p7$metade[names(niveis)])) |>
+    left_join(d, by = c("nivel", "q")) |>
+    mutate(nome = paste0(c("Baixa tensão", "Média tensão", "Alta e muito alta\ntensão"), "\n", hora_q(q)), dx = c(-2.5, 2.5, 3), h = c(1, 0, 0), dy = c(0.045, 0.035, -0.075))
+  ggplot(d, aes(q, parte, colour = nivel)) +
+    geom_hline(yintercept = 0.5, colour = claro_2, linewidth = 0.35, linetype = "42") +
+    annotate("text", x = 50, y = 0.525, label = "metade do normal", family = letra, size = 9.5 / .pt, hjust = 0, colour = claro_2) +
+    geom_line(linewidth = 1.3) + geom_point(data = m, size = 3) +
+    geom_text(data = m, aes(x = q + dx, y = parte + dy, label = nome, hjust = h), family = letra_forte, size = 11 / .pt, lineheight = 1.02) +
+    scale_colour_manual(values = cores_nivel, guide = "none") +
+    scale_x_continuous(breaks = seq(48, 144, 16), labels = \(q) paste0((q / 4) %% 24, "h"), expand = expansion(c(0.01, 0.02))) +
+    scale_y_continuous(limits = c(0, 1.15), breaks = seq(0, 1, 0.25), labels = \(x) pct(x), expand = expansion(0)) +
+    labs(title = "O consumo voltou primeiro às casas",
+         subtitle = "Consumo por nível de tensão, em percentagem de um dia normal, de 28 para\n29 de abril de 2025. A baixa tensão são as casas e os pequenos negócios.",
+         x = NULL, y = NULL, caption = rodape("E-REDES (consumo total nacional)", "Dia normal: média de 7 e 14 de abril e de 5 e 12 de maio de 2025, e dos dias seguintes.")) +
+    tema_noite_grafico() + theme(panel.grid.major.x = element_blank(), axis.text.x = element_text(margin = margin(t = 5)))
+}
+
+# p7-relevo
+# Quatro semanas em relevo, com o dia do apagão à frente. Cada faixa é um dia, da meia-noite (à
+# esquerda) à meia-noite (à direita). Começa a 31 de março, já com a hora de verão.
+quatro_semanas <- seq(as.Date("2025-03-31"), dia_apagao, by = "day")
+fazer_relevo_p7 <- function(ficheiro = "figuras/_relevo_post7.png", ...) {
+  d <- carga |> filter(data %in% quatro_semanas) |> arrange(data, q)
+  um_dia <- function(x) approx(x$q, x$total, xout = seq(0, 95, length.out = 700), rule = 2)$y
+  m <- sapply(split(d, d$data), um_dia)                 # horas x dias (o mais antigo ao fundo)
+  m <- m[, rep(seq_len(ncol(m)), each = 24)]
+  paleta <- grDevices::colorRampPalette(c("#7a1f1a", "#7a1f1a", "#4a3410", "#8a5f0a", "#c98a12", "#f5b93c", "#ffe29a", "#fff6dc"))(100)
+  k <- matrix(paleta[pmin(100, pmax(1, ceiling(100 * m / 7600)))], nrow(m))
+  relevo_3d(m, k, ficheiro, exagero = 270, theta = -18, phi = 36, zoom = 0.94, luz_dir = 230, luz_int = 300, ambiente = "#5f5f5f", ...)
+}
+p7_relevo <- function(ficheiro = "figuras/_relevo_post7.png") {
+  tela_3d(ficheiro, noite, sobe = -0.045) +
+    texto(0.575, 0.262, "28 de abril,\n11:33", 11, claro, letra_forte, h = 1, entre = 1.05) +
+    texto(0.035, 0.972, "Quatro semanas de eletricidade\ne, no fim, o apagão", 20, claro, letra_forte, entre = 1) +
+    texto(0.035, 0.868, "Consumo em Portugal continental, de 31 de março a 28 de abril de 2025.\nCada faixa é um dia, da meia-noite à meia-noite. À frente, o dia 28.", 10.5, claro_2, entre = 1.15) +
+    texto(0.035, 0.098, rodape("E-REDES (consumo total nacional)", "A altura é o consumo em cada quarto de hora. Os vales são os fins de semana e os feriados."), 8, claro_2, entre = 1.25)
+}
+
+# p7-gravar
+if (!isTRUE(getOption("knitr.in.progress"))) {
+  if (!file.exists("figuras/_relevo_post7.png") || Sys.getenv("MAPAS_REFAZER_3D") == "sim") fazer_relevo_p7()
+  guardar(p7_relevo(), "post7_1_relevo.jpg")
+  guardar(p7_dia(), "post7_2_o_dia.png")
+  guardar(p7_linhas(), "post7_3_cada_linha_um_dia.png")
+  guardar(p7_regresso(), "post7_4_regresso.png")
+}
+
+################################################################################################
+# Post 8: agosto nas aldeias
+################################################################################################
+
+
+# p8-dados
+# Índice de agosto: consumo diário em baixa tensão em agosto, com a média de julho e setembro
+# igual a 100. É a mediana de cinco verões, de 2021 a 2025, por freguesia (divisão de 2021, a dos Censos).
+# Julho e setembro servem de comparação para separar agosto do calor e da rega.
+agosto <- ler_tratado("agosto_freguesia.csv") |>
+  mutate(dtmn = substr(dtmnfr21, 1, 4),
+         indice = if_else(outro_distribuidor, NA, indice), sem_residentes = vagos_ou_secundarios / (habituais + vagos_ou_secundarios))
+mapa_ago <- ler_limites("freguesias_2021") |> left_join(agosto, by = "dtmnfr21")
+linhas_conc <- mapa_ago |> group_by(dtmn) |> summarise(.groups = "drop")
+bt_conc <- ler_tratado("consumo_bt_concelho_mes.csv") |> left_join(ler_tratado("concelhos.csv") |> select(dtmn, concelho, pop), by = "dtmn")
+
+# p8-numeros
+v <- filter(agosto, !is.na(indice))
+dias_no_mes <- function(a, m) as.integer(format(seq(as.Date(sprintf("%d-%02d-01", a, m)), by = "month", length.out = 2)[2] - 1, "%d"))
+conc_ago <- bt_conc |> filter(ano %in% 2021:2025, mes %in% 7:9) |>
+  mutate(dia = kwh / c(31, 31, 30)[mes - 6]) |> select(-kwh) |> pivot_wider(names_from = mes, values_from = dia, names_prefix = "m") |>
+  summarise(indice = 100 * median(m8 / ((m7 + m9) / 2)), .by = c(dtmn, concelho, pop))
+p8 <- list(total = 100 * sum(v$kwh_dia_agosto) / sum(v$kwh_dia_julset), n = nrow(v),
+           desce = sum(v$indice < 100), pop_desce = sum(v$pop[v$indice < 100]) / sum(v$pop),
+           sobe10 = sum(v$indice >= 110), pop_sobe10 = sum(v$pop[v$indice >= 110]) / sum(v$pop),
+           sobe25 = sum(v$indice >= 125), rho = cor(v$indice, v$sem_residentes, method = "spearman"),
+           topo = v |> filter(pop >= 100) |> slice_max(indice, n = 10), topo_conc = slice_max(conc_ago, indice, n = 10), fundo_conc = slice_min(conc_ago, indice, n = 10))
+anos_i <- v |> select(starts_with("indice_")) |> as.matrix()
+p8$entre_anos <- range(cor(anos_i, method = "spearman", use = "pairwise")[lower.tri(diag(5))])
+
+# p8-mapa
+cortes_a <- c(0, 95, 98, 102, 105, 110, 120, Inf)
+nomes_a <- c("desce mais de 5 %", "desce 2 a 5 %", "quase igual", "sobe 2 a 5 %", "sobe 5 a 10 %", "sobe 10 a 20 %", "sobe mais de 20 %")
+cores_a <- c("#2f6fa8", "#8fb8d8", "#efece6", "#fbd9b0", "#f9a95b", "#ea6d1f", "#9c2f08")
+p8_mapa <- function() {
+  mapa_ago |> mutate(classe = cut(indice, cortes_a, nomes_a, right = FALSE)) |>
+    ggplot() + geom_sf(aes(fill = classe), colour = NA) +
+    geom_sf(data = linhas_conc, fill = NA, colour = "white", linewidth = 0.12) +
+    geom_sf(data = ler_limites("continente"), fill = NA, colour = "#a89a92", linewidth = 0.22) +
+    scale_fill_manual(values = setNames(cores_a, nomes_a), na.value = "#bdbdbd", drop = FALSE, name = "Consumo em agosto",
+                      labels = \(x) ifelse(is.na(x), "outro distribuidor", x),
+                      guide = guide_legend(keyheight = unit(12, "pt"), keywidth = unit(14, "pt"))) +
+    coord_sf(xlim = c(-268000, 312000), ylim = c(-301000, 277000), expand = FALSE, datum = NA) +
+    labs(title = "Em agosto, a eletricidade\ntambém vai à terra",
+         subtitle = "Consumo diário em baixa tensão (casas e pequenos negócios) em agosto,\nface à média de julho e setembro. Mediana de 2021 a 2025, por freguesia.",
+         caption = rodape("E-REDES (consumos mensais), INE (Censos 2021), DGT (CAOP 2025)")) +
+    tema_base() + theme(legend.position = "inside", legend.position.inside = c(1.02, 0.02), legend.justification = c(1, 0))
+}
+
+# p8-relevo
+# A altura só mostra o que sobe em agosto. O que desce fica no nível do chão, a azul.
+fazer_relevo_p8 <- function(ficheiro = "figuras/_relevo_post8.png", ...) {
+  tv <- terra::vect(mapa_ago)
+  molde <- terra::rast(terra::ext(tv) + 1000, resolution = 500, crs = "EPSG:3763")
+  dentro <- !is.na(matriz_mapa(terra::rasterize(tv, molde)))
+  i <- matriz_mapa(terra::rasterize(tv, molde, "indice"))
+  k <- matrix(cores_a[cut(i, cortes_a, labels = FALSE, right = FALSE)], nrow(i)); k[is.na(i)] <- "#bdbdbd"
+  z <- pmax(i - 100, 0); z[is.na(z)] <- 0; z <- z + 1.5; z[!dentro] <- NA; k[!dentro] <- NA
+  relevo_3d(aparar(z, dentro), aparar(k, dentro), ficheiro, exagero = 170, theta = -10, phi = 45, zoom = 0.80, luz_int = 250, ...)
+}
+p8_relevo <- function(ficheiro = "figuras/_relevo_post8.png") {
+  tela_3d(ficheiro, sobe = 0.0) +
+    texto(0.035, 0.972, "Onde agosto\nse faz notar", 22, familia = letra_forte, entre = 1) +
+    texto(0.035, 0.865, "A altura é a subida do consumo de eletricidade em agosto,\nface à média de julho e setembro. A azul, onde desce.", 10.5, tinta_2, entre = 1.15) +
+    texto(0.035, 0.098, rodape("E-REDES (consumos mensais), INE (Censos 2021)",
+      "Baixa tensão, mediana de 2021 a 2025, por freguesia."), 8, tinta_2, entre = 1.25)
+}
+
+# p8-casas
+cortes_v <- c(0, 0.15, 0.25, 0.35, 0.45, 0.55, 0.65, 1.01)
+nomes_v <- c("menos de 15 %", "15 a 25 %", "25 a 35 %", "35 a 45 %", "45 a 55 %", "55 a 65 %", "65 % ou mais")
+por_casas <- v |> mutate(classe = cut(sem_residentes, cortes_v, nomes_v, right = FALSE)) |>
+  summarise(freguesias = n(), pop = sum(pop), i = 100 * sum(kwh_dia_agosto) / sum(kwh_dia_julset),
+            q1 = quantile(indice, 0.25), q3 = quantile(indice, 0.75), .by = classe) |> arrange(classe)
+p8_casas <- function() {
+  ggplot(por_casas, aes(i, forcats::fct_rev(classe))) +
+    geom_vline(xintercept = 100, colour = tinta_2, linewidth = 0.4, linetype = "42") +
+    annotate("text", x = 99.5, y = 1, label = "igual a julho\ne setembro", family = letra, size = 9 / .pt, hjust = 1, colour = tinta_2, lineheight = 1.05) +
+    geom_segment(aes(x = q1, xend = q3, yend = forcats::fct_rev(classe)), colour = rampa$autoconsumo[2], linewidth = 4, lineend = "round") +
+    geom_point(size = 4, colour = "#ea6d1f") +
+    geom_text(aes(label = paste0(if_else(i >= 100, "+", ""), n_pt(i - 100, 1), "\u00a0%"), hjust = if_else(i < 100, 0.95, 0.5)), family = letra_forte, size = 11 / .pt, vjust = -1.15, colour = tinta) +
+    scale_x_continuous(breaks = c(95, 100, 105, 110, 115, 120), labels = \(x) paste0(if_else(x > 100, "+", ""), n_pt(x - 100), "\u00a0%"), limits = c(94, 122), expand = expansion(0)) +
+    scale_y_discrete(expand = expansion(add = c(0.6, 0.75))) +
+    labs(title = "Mais casas sem residentes,\nmais agosto",
+         subtitle = "Subida do consumo em agosto, conforme a parte das casas da freguesia que\nestá vaga ou é de segunda residência.",
+         x = NULL, y = "Casas vagas ou de segunda residência",
+         caption = rodape("E-REDES (consumos mensais), INE (Censos 2021)", "Ponto: conjunto das freguesias do grupo. Barra: metade central das freguesias. 2021 a 2025.")) +
+    tema_grafico() + theme(panel.grid.major.y = element_blank(), axis.text.y = element_text(hjust = 1, margin = margin(r = 5)))
+}
+
+# p8-perfis
+# Quatro concelhos com quatro verões diferentes, mês a mês (média diária do ano igual a 100)
+quatro <- c("Sabugal", "Albufeira", "Golegã", "Porto")
+perfis <- bt_conc |> filter(concelho %in% quatro, ano %in% 2021:2025) |>
+  mutate(dia = kwh / mapply(dias_no_mes, ano, mes)) |> summarise(dia = mean(dia), .by = c(concelho, mes)) |>
+  mutate(i = 100 * dia / mean(dia), .by = concelho) |> mutate(concelho = factor(concelho, quatro)) |> arrange(concelho, mes)
+p8_perfis <- function() {
+  notas <- c(Sabugal = "a raia: inverno e agosto", Albufeira = "a praia: pico em agosto",
+             "Golegã" = "a lezíria: pico em julho", Porto = "a cidade: mínimo em agosto")
+  d <- perfis |> mutate(painel = factor(paste0(concelho, "\n", notas[as.character(concelho)]), paste0(quatro, "\n", notas[quatro])))
+  ggplot(d, aes(mes, i)) +
+    geom_hline(yintercept = 100, colour = tinta_2, linewidth = 0.35, linetype = "42") +
+    geom_line(colour = "#b9b2ab", linewidth = 1) + geom_point(aes(colour = mes == 8, size = mes == 8)) +
+    geom_text(data = filter(d, mes == 8), aes(label = n_pt(i), hjust = if_else(concelho == "Golegã", 0.05, 0.5)), family = letra_forte, size = 12 / .pt, vjust = -0.9, colour = "#ea6d1f") +
+    facet_wrap(~painel, ncol = 2, scales = "free_y") +
+    scale_colour_manual(values = c("TRUE" = "#ea6d1f", "FALSE" = "#8d857d"), guide = "none") + scale_size_manual(values = c("TRUE" = 3.6, "FALSE" = 1.6), guide = "none") +
+    scale_x_continuous(breaks = c(1, 4, 8, 12), labels = c("jan", "abr", "ago", "dez"), expand = expansion(add = 0.5)) +
+    scale_y_continuous(labels = \(x) n_pt(x), expand = expansion(c(0.08, 0.20))) +
+    labs(title = "Quatro concelhos,\nquatro verões",
+         subtitle = "Consumo diário em baixa tensão, mês a mês. Média do ano igual a 100.\nA laranja, agosto.",
+         x = NULL, y = NULL, caption = rodape("E-REDES (consumos mensais)", "Média de 2021 a 2025. Cada gráfico tem a sua escala.")) +
+    tema_grafico() + theme(panel.grid.major.x = element_blank(), panel.spacing = unit(18, "pt"), strip.text = element_text(size = 10.5, lineheight = 1.1))
+}
+
+# p8-robustez
+# O índice dos concelhos com outra referência (maio, junho, setembro e outubro, sem julho) e no
+# verão de 2026, que ainda não entra na mediana. E a mediana das freguesias, ano a ano.
+dias_verao <- c(31, 30, 31, 31, 30, 31)                       # de maio a outubro
+verao_conc <- bt_conc |> filter(ano %in% 2021:2026, mes %in% 5:10) |> mutate(dia = kwh / dias_verao[mes - 4]) |> select(-kwh) |>
+  pivot_wider(names_from = mes, values_from = dia, names_prefix = "m") |>
+  mutate(julset = 100 * m8 / ((m7 + m9) / 2), outra = 100 * m8 / ((m5 + m6 + m9 + m10) / 4))
+robustez <- verao_conc |> filter(ano <= 2025) |> summarise(julset = median(julset), outra = median(outra), .by = c(dtmn, concelho)) |>
+  left_join(verao_conc |> filter(ano == 2026) |> select(dtmn, i2026 = julset), by = "dtmn")
+p8$rho_outra <- cor(robustez$julset, robustez$outra, method = "spearman")
+p8$rho_2026 <- cor(robustez$julset, robustez$i2026, method = "spearman")
+por_ano <- v |> mutate(grupo = case_when(sem_residentes < 0.25 ~ "poucas", sem_residentes >= 0.55 ~ "muitas")) |> filter(!is.na(grupo)) |>
+  pivot_longer(starts_with("indice_"), names_to = "ano", names_prefix = "indice_", values_to = "i") |>
+  summarise(i = median(i), .by = c(grupo, ano)) |> pivot_wider(names_from = grupo, values_from = i) |> arrange(ano)
+
+# p8-gravar
+if (!isTRUE(getOption("knitr.in.progress"))) {
+  if (!file.exists("figuras/_relevo_post8.png") || Sys.getenv("MAPAS_REFAZER_3D") == "sim") fazer_relevo_p8()
+  guardar(p8_mapa(), "post8_1_mapa.png")
+  guardar(p8_relevo(), "post8_2_relevo.jpg")
+  guardar(p8_casas(), "post8_3_casas.png")
+  guardar(p8_perfis(), "post8_4_perfis.png")
 }

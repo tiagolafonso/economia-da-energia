@@ -11,3 +11,4 @@
 *.gpkg binary
 *.html linguist-documentation
 renv/** linguist-vendored
+*.parquet binary

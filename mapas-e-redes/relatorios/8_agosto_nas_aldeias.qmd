@@ -1,0 +1,152 @@
+---
+title: "Em agosto, a eletricidade também vai à terra"
+subtitle: "O consumo em baixa tensão em agosto, freguesia a freguesia"
+date: 2026-12-22
+---
+
+```{r}
+#| label: preparar
+#| include: false
+source("R/00_config.R", encoding = "UTF-8")
+knitr::opts_chunk$set(out.width = if (knitr::pandoc_to("typst")) "57%" else "74%")
+knitr::read_chunk("R/10_post8_agosto.R")
+```
+
+```{r}
+#| label: p8-dados
+```
+
+```{r}
+#| label: p8-numeros
+```
+
+```{r}
+#| label: resumo-numeros
+#| include: false
+sobe <- function(i, casas = 0) paste0(if_else(i > 100, "+", ""), n_pt(i - 100, casas), "\u00a0%")
+muitas <- filter(v, sem_residentes >= 0.55)
+grupos <- v |> mutate(g = cut(sem_residentes, c(0, 0.15, 0.65, 1.01), right = FALSE)) |>
+  summarise(i = 100 * sum(kwh_dia_agosto) / sum(kwh_dia_julset), .by = g) |> arrange(g)
+da_freg <- function(k) paste0(p8$topo$freguesia[k], " (", p8$topo$concelho[k], ")")
+```
+
+Em agosto há aldeias que se enchem. Este relatório procura esse movimento no consumo mensal de eletricidade em baixa tensão, que a E-REDES publica por freguesia. A medida é o consumo diário de agosto a dividir pela média de julho e setembro, os meses do lado. Um valor de 110 quer dizer que agosto fica 10 % acima dos vizinhos.
+
+O essencial em três frases:
+
+- No conjunto do continente, agosto fica só `r n_pt(p8$total - 100)` % acima de julho e setembro. Em `r n_pt(p8$desce)` freguesias, onde vive `r pct(p8$pop_desce)` da população, fica abaixo.
+- Em `r n_pt(p8$sobe10)` freguesias sobe 10 % ou mais. Têm `r pct(p8$pop_sobe10)` da população.
+- Em `r n_pt(nrow(muitas))` freguesias, 55 % ou mais das casas estão vagas ou são de segunda residência. Agosto sobe em `r n_pt(sum(muitas$indice > 100))` delas.
+
+## O mapa de agosto
+
+```{r}
+#| label: p8-mapa
+```
+
+```{r}
+#| label: fig-mapa
+#| echo: false
+#| fig-cap: "Consumo diário em baixa tensão em agosto, face à média de julho e setembro. Mediana de 2021 a 2025, por freguesia."
+#| fig-alt: "Mapa das freguesias do continente. A laranja, as que consomem mais em agosto: quase todo o interior, com os tons mais escuros em Trás-os-Montes e na raia da Beira. A azul e cinzento, as que consomem o mesmo ou menos: o litoral entre Braga e Aveiro, e a região de Lisboa."
+guardar(p8_mapa(), "post8_1_mapa.png")
+```
+
+```{r}
+#| label: p8-relevo
+```
+
+```{r}
+#| label: fig-relevo
+#| echo: false
+#| fig-cap: "A subida de agosto em relevo. O que desce fica ao nível do chão, a azul."
+#| fig-alt: "Mapa em relevo. Os pontos mais altos estão em Trás-os-Montes, no Alto Minho e na raia da Beira. O litoral Norte e a região de Lisboa estão baixos e a azul."
+guardar(p8_relevo(), "post8_2_relevo.jpg")
+```
+
+As maiores subidas estão em freguesias pequenas. Entre as que têm pelo menos 100 residentes, as três primeiras são `r da_freg(1)`, com `r sobe(p8$topo$indice[1])`, `r da_freg(2)`, com `r sobe(p8$topo$indice[2])`, e `r da_freg(3)`, com `r sobe(p8$topo$indice[3])`. O concelho do Sabugal, na raia, tem `r c("uma", "duas", "três", "quatro", "cinco")[sum(p8$topo$concelho == "Sabugal")]` das dez primeiras.
+
+```{r}
+#| label: tbl-concelhos
+#| echo: false
+#| tbl-cap: "Os concelhos onde agosto mais sobe e mais desce, face à média de julho e setembro. Mediana de 2021 a 2025."
+bind_cols(p8$topo_conc |> transmute(`Sobe mais` = concelho, Agosto = sobe(indice, 1), ` ` = ""),
+          p8$fundo_conc |> transmute(`Desce mais` = concelho, `Agosto ` = sobe(indice, 1))) |>
+  knitr::kable(align = c("l", "r", "c", "l", "r"))
+```
+
+No fundo da tabela estão concelhos de indústria, como Oliveira de Azeméis, Paços de Ferreira e São João da Madeira, e concelhos muito urbanos, como o Porto, Sintra e Oeiras.
+
+## Onde as casas estão vazias o resto do ano
+
+```{r}
+#| label: p8-casas
+```
+
+```{r}
+#| label: fig-casas
+#| echo: false
+#| fig-cap: "Subida do consumo em agosto conforme a parte das casas que está vaga ou é de segunda residência. O ponto junta todas as freguesias do grupo e a barra é a metade central das freguesias."
+#| fig-alt: "Sete linhas, uma por grupo de freguesias. A subida cresce em cada grupo, de menos 1,8 % onde há menos de 15 % de casas sem residentes até mais 12 % onde há 65 % ou mais."
+guardar(p8_casas(), "post8_3_casas.png")
+```
+
+Os Censos 2021 contam, em cada freguesia, as casas vagas ou de segunda residência. Quanto maior é essa parte, maior é a subida de agosto: `r sobe(grupos$i[1], 1)` onde são menos de 15 % das casas e `r sobe(grupos$i[3], 1)` onde são 65 % ou mais. A correlação de Spearman entre as duas medidas é de `r n_pt(p8$rho, 2)`.
+
+O padrão é o que se espera de aldeias que recebem família e emigrantes em agosto. Mas é uma associação: estes dados não dizem quem chegou nem quantas casas abriram.
+
+## Quatro concelhos, quatro verões
+
+```{r}
+#| label: p8-perfis
+```
+
+```{r}
+#| label: fig-perfis
+#| echo: false
+#| fig-cap: "Consumo diário em baixa tensão, mês a mês, em quatro concelhos. Média do ano igual a 100, de 2021 a 2025."
+#| fig-alt: "Quatro gráficos de linha. No Sabugal há dois picos, um no inverno e outro só em agosto. Em Albufeira o consumo sobe todo o verão, com o máximo em agosto. Na Golegã o máximo é em julho. No Porto o mínimo do ano é em agosto."
+guardar(p8_perfis(), "post8_4_perfis.png")
+```
+
+O Sabugal tem dois picos: o do inverno e o de agosto, que dura um mês. Em Albufeira sobe o verão inteiro. Na Golegã o consumo de julho e agosto é mais de uma vez e meia a média do ano, um desenho compatível com o calor e a rega. No Porto, agosto é o mês mais baixo do ano.
+
+## E se a comparação fosse outra?
+
+```{r}
+#| label: p8-robustez
+```
+
+Comparar com julho e setembro serve para separar agosto do resto do verão. Com maio, junho, setembro e outubro como referência, a ordem dos concelhos é quase a mesma (correlação de Spearman de `r n_pt(p8$rho_outra, 2)`), mas passam para a frente concelhos do Sul e da lezíria: `r enumerar(slice_max(robustez, outra, n = 5)$concelho)`. Nessa conta entra o verão todo.
+
+O ano também conta. A @tbl-anos mostra que a subida nas freguesias com muitas casas sem residentes foi maior em 2024 e 2025 do que em 2021 e 2022.
+
+```{r}
+#| label: tbl-anos
+#| echo: false
+#| tbl-cap: "Subida de agosto, ano a ano. Mediana das freguesias de cada grupo."
+por_ano |> transmute(Ano = ano, `Menos de 25 % das casas sem residentes` = sobe(poucas, 1), `55 % ou mais` = sobe(muitas, 1)) |>
+  knitr::kable(align = c("l", "r", "r"))
+```
+
+O verão de 2026 ainda não entra na mediana, porque a E-REDES mudou nesse ano para as freguesias de 2025. Por concelho já se pode ver: a ordem é parecida (correlação de `r n_pt(p8$rho_2026, 2)`) e os primeiros são `r enumerar(slice_max(robustez, i2026, n = 4)$concelho)`.
+
+## Cuidados de leitura
+
+- **Não é só gente.** Agosto também muda com o calor, a rega, as festas e as horas de iluminação das ruas. A comparação com julho e setembro reduz esses efeitos, mas não os tira.
+- **Baixa tensão.** São as casas, mas também as lojas, os cafés, a agricultura e a iluminação pública.
+- **Consumos faturados.** A E-REDES atribui o consumo ao mês em que aconteceu e não ao mês da fatura. Mesmo assim há acertos, e em freguesias pequenas um só ano pode ficar fora do normal. Por isso se usa a mediana de cinco anos.
+- **Casas sem residentes.** É a categoria dos Censos 2021 que junta alojamentos vagos e de residência secundária. Não separa a casa de férias da casa à venda ou ao abandono.
+- **Freguesias de 2021.** O mapa usa a divisão administrativa dos Censos, com `r n_pt(nrow(agosto))` freguesias no continente. As `r sum(agosto$outro_distribuidor)` servidas por outros distribuidores estão a cinzento.
+
+## Dados
+
+```{r}
+#| label: fontes
+#| echo: false
+#| results: asis
+fontes <- readr::read_csv("dados/fontes.csv", show_col_types = FALSE) |> filter(grepl("8", relatorios))
+cat(paste0("- ", fontes$citacao, collapse = "\n"))
+```
+
+O código, o registo da recolha e as tabelas tratadas estão no [repositório do projeto, no GitHub](https://github.com/tiagolafonso/economia-da-energia/tree/main/mapas-e-redes).

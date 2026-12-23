@@ -1,7 +1,8 @@
 # 01_recolher.R
 # Descarrega os dados de origem e regista cada ficheiro em dados/registo_recolha.csv
 # (endereço, data de acesso, bytes, SHA-256, edição e licença).
-# Só volta a descarregar o que faltar. Para refazer a recolha: MAPAS_ATUALIZAR=sim
+# Só volta a descarregar o que faltar. Para refazer a recolha toda: MAPAS_ATUALIZAR=sim
+# Para refazer só um conjunto, escrever o identificador: MAPAS_ATUALIZAR=consumo-total-nacional
 
 suppressPackageStartupMessages({
   library(httr2)
@@ -10,7 +11,8 @@ suppressPackageStartupMessages({
 
 dir_brutos <- Sys.getenv("MAPAS_BRUTOS", "dados/brutos")
 ficheiro_registo <- "dados/registo_recolha.csv"
-atualizar <- tolower(Sys.getenv("MAPAS_ATUALIZAR", "nao")) == "sim"
+atualizar <- strsplit(tolower(Sys.getenv("MAPAS_ATUALIZAR", "nao")), ",")[[1]]
+refazer <- function(ficheiro) "sim" %in% atualizar || any(vapply(atualizar, grepl, logical(1), x = ficheiro, fixed = TRUE))
 dir.create(dir_brutos, recursive = TRUE, showWarnings = FALSE)
 
 ods <- "https://e-redes.opendatasoft.com/api/explore/v2.1/catalog/datasets"
@@ -22,7 +24,10 @@ eredes <- tibble::tribble(
   "postos_carregamento_ves",              "",                  "Pontos de ligação para carregamento de veículos elétricos, por trimestre e freguesia",
   "postos-transformacao-distribuicao",    "",                  "Postos de transformação de distribuição, com coordenadas",
   "apoios-baixa-tensao",                  "",                  "Apoios (postes) da rede de baixa tensão, com coordenadas",
-  "20-caracterizacao-pes-contrato-ativo", "ultimo_mes",        "Pontos de entrega com contrato ativo, por freguesia (só o último mês)"
+  "20-caracterizacao-pes-contrato-ativo", "ultimo_mes",        "Pontos de entrega com contrato ativo, por freguesia (só o último mês)",
+  "cadastro_iluminacao_publica",          "",                  "Luminárias de iluminação pública, por freguesia e tipo de lâmpada",
+  "consumo-total-nacional",               "",                  "Consumo nacional de 15 em 15 minutos, por nível de tensão",
+  "3-consumos-faturados-por-municipio-ultimos-10-anos", "",    "Consumo mensal por freguesia e nível de tensão"
 )
 
 outros <- tibble::tribble(
@@ -53,7 +58,7 @@ registar <- function(linha) {
 
 descarregar <- function(url, ficheiro, fonte, conjunto, descricao, licenca, edicao = "", filtro = "") {
   destino <- file.path(dir_brutos, ficheiro)
-  if (file.exists(destino) && !atualizar) {
+  if (file.exists(destino) && !refazer(ficheiro)) {
     message("já existe: ", ficheiro)
     return(invisible(destino))
   }

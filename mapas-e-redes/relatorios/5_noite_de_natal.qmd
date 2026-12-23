@@ -1,0 +1,151 @@
+---
+title: "A noite de Natal, vista pela rede elétrica"
+subtitle: "O consumo das casas e dos pequenos negócios, de 15 em 15 minutos"
+date: 2026-12-22
+---
+
+```{r}
+#| label: preparar
+#| include: false
+source("R/00_config.R", encoding = "UTF-8")
+knitr::opts_chunk$set(out.width = if (knitr::pandoc_to("typst")) "57%" else "74%")
+knitr::read_chunk("R/07_post5_natal.R")
+```
+
+```{r}
+#| label: p5-dados
+```
+
+```{r}
+#| label: p5-numeros
+```
+
+```{r}
+#| label: resumo-numeros
+#| include: false
+em <- function(quarto, serie) media_natal[[serie]][media_natal$q == quarto]
+queda_natal <- em(p5$menos$q, "natal") / em(p5$pico_medio, "natal") - 1
+queda_normal <- em(p5$menos$q, "normal") / em(p5$pico_normal, "normal") - 1
+semana <- c("domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado")
+dia_24 <- semana[as.POSIXlt(as.Date(paste0(p5$anos, "-12-24")))$wday + 1]
+mais_menos <- function(x) paste0(if_else(x > 0, "+", ""), pct(x))
+```
+
+A E-REDES publica o consumo de eletricidade de Portugal continental de 15 em 15 minutos, por nível de tensão. A baixa tensão alimenta as casas e os pequenos negócios, e é a que melhor acompanha o dia das pessoas. Este relatório compara a noite de 24 para 25 de dezembro com um dia útil normal do mesmo mês, nos anos com dados: `r enumerar(p5$anos)`.
+
+O essencial em três frases:
+
+- Na véspera de Natal, o pico do consumo é às `r hora_q(p5$pico_medio)`. Num dia útil normal de dezembro é às `r hora_q(p5$pico_normal)`.
+- Às `r hora_q(p5$menos$q)`, o consumo está `r pct(-p5$menos$dif)` abaixo do normal.
+- Às 2 da manhã está `r pct(p5$as_2h$dif)` acima.
+
+## O pico chega uma hora mais cedo
+
+```{r}
+#| label: p5-curva
+```
+
+```{r}
+#| label: fig-curva
+#| echo: false
+#| fig-cap: "Consumo em baixa tensão na noite de 24 para 25 de dezembro (a dourado) e num dia útil normal de dezembro (a cinzento), em MW."
+#| fig-alt: "Duas curvas de consumo sobre fundo escuro, do meio-dia às seis da manhã. A da noite de Natal sobe mais cedo, tem o pico às 19:00, cai abaixo da curva normal até à meia-noite e fica acima dela durante a madrugada."
+guardar(p5_curva(), "post5_1_noite_de_natal.png")
+```
+
+`r if (p5$n_normais_20h == p5$n_normais) paste("Nos", p5$n_normais, "dias úteis usados na comparação, o pico foi sempre") else paste("Em", p5$n_normais_20h, "dos", p5$n_normais, "dias úteis usados na comparação, o pico foi")` às 20:00 ou às 20:15. No dia 24 foi às `r enumerar(paste(p5$pico$hora, "em", p5$pico$ano))`.
+
+Depois do pico, a curva da véspera de Natal desce depressa. Entre as `r hora_q(p5$pico_medio)` e as `r hora_q(p5$menos$q)` o consumo cai `r pct(-queda_natal)`. Num dia normal, do pico até à mesma hora, cai `r pct(-queda_normal)`.
+
+## Menos ao jantar, mais de madrugada
+
+```{r}
+#| label: p5-diferenca
+```
+
+```{r}
+#| label: fig-diferenca
+#| echo: false
+#| fig-cap: "Diferença entre a noite de Natal e um dia útil normal de dezembro, em cada quarto de hora, das 6h de 24 às 6h de 25."
+#| fig-alt: "Barras de 15 em 15 minutos. São positivas ao fim da tarde, negativas entre as 20h e as 23h30, com o mínimo às 21:30, e outra vez positivas de madrugada, com o máximo às duas da manhã."
+guardar(p5_diferenca(), "post5_2_diferenca.png")
+```
+
+```{r}
+#| label: tbl-anos
+#| echo: false
+#| tbl-cap: "A noite de Natal, ano a ano. As diferenças são face ao dia útil normal de dezembro do mesmo ano."
+tab <- tibble(Ano = as.character(p5$anos), `Dia 24` = dia_24, `Hora do pico` = p5$pico$hora,
+              menos = mais_menos(p5$menos_ano$dif), mais = mais_menos(p5$as_2h_ano$dif))
+names(tab)[4:5] <- c(paste("Às", hora_q(p5$menos$q)), "Às 02:00")
+knitr::kable(tab, align = c("l", "l", "r", "r", "r"))
+```
+
+O consumo não diz o que se passa dentro de cada casa. O desenho é compatível com jantares feitos mais cedo, lojas e cafés fechados à noite e gente acordada até mais tarde, mas os dados não separam estas razões.
+
+## A mesma noite, em cada ano
+
+```{r}
+#| label: p5-anos
+```
+
+```{r}
+#| label: fig-anos
+#| echo: false
+#| fig-cap: "Consumo em baixa tensão ao fim do dia 24 e na madrugada de 25 de dezembro, em cada ano, em MW. Os pontos marcam os picos."
+#| fig-alt: "Um painel por ano. Em todos, o pico da noite de Natal chega antes do pico do dia normal e a curva da madrugada fica acima da normal."
+guardar(p5_anos(), "post5_3_tres_anos.png")
+```
+
+O desenho repete-se. O que muda é a dimensão: às `r hora_q(p5$menos$q)` a diferença vai de `r mais_menos(max(p5$menos_ano$dif))` a `r mais_menos(min(p5$menos_ano$dif))`, e às 2 da manhã vai de `r mais_menos(min(p5$as_2h_ano$dif))` a `r mais_menos(max(p5$as_2h_ano$dif))`.
+
+## Dezembro numa imagem
+
+```{r}
+#| label: p5-dezembro
+```
+
+```{r}
+#| label: fig-dezembro
+#| echo: false
+#| fig-cap: "Consumo em baixa tensão em dezembro do último ano completo. Cada linha é um dia e cada coluna um quarto de hora."
+#| fig-alt: "Mapa de cores com 31 linhas, uma por dia. Há uma faixa clara ao fim da tarde em todos os dias. Nos dias 24 e 31 a faixa clara chega mais cedo. No dia 25 a madrugada é mais clara e a tarde é mais escura."
+guardar(p5_dezembro(), "post5_4_dezembro.png")
+```
+
+A faixa clara do fim da tarde está em todos os dias. Nas linhas do 24 e do 31 chega mais cedo. A linha do 25 começa mais clara, porque a noite se prolonga, e a tarde desse dia é fraca.
+
+## E na passagem de ano
+
+```{r}
+#| label: p5-ano-novo
+```
+
+```{r}
+#| label: fig-ano-novo
+#| echo: false
+#| fig-cap: "Consumo em baixa tensão na noite de 31 de dezembro para 1 de janeiro (a rosa), na noite de Natal (a dourado) e num dia útil normal de dezembro (a cinzento), em MW."
+#| fig-alt: "Três curvas das 16h às 7h. A da passagem de ano tem um pico mais alto, às 19:15, e fica acima das outras duas durante quase toda a madrugada."
+guardar(p5_ano_novo(), "relatorio5_ano_novo.png")
+```
+
+De 31 de dezembro para 1 de janeiro o pico é às `r p5$ano_novo_pico`, também antes do habitual. Às 2 da manhã o consumo está `r pct(p5$ano_novo_2h)` acima de um dia normal, mais do que na noite de Natal.
+
+## Cuidados de leitura
+
+- **Baixa tensão.** São as casas, mas também as lojas, os cafés, os serviços e a iluminação pública. Os valores da E-REDES incluem as perdas na rede.
+- **A hora.** Cada valor é a energia de um quarto de hora, e a hora marca o fim desse quarto de hora, na hora legal. Confirmou-se com o apagão de 28 de abril de 2025, que começou às 11:33: o valor das 11:30 ainda é normal e o das 11:45 já não.
+- **O dia normal.** É a média dos dias úteis de 9 a 21 de dezembro do mesmo ano. Não há correção da temperatura nem do dia da semana.
+- **Poucos anos.** A série da E-REDES começa em janeiro de 2023.
+
+## Dados
+
+```{r}
+#| label: fontes
+#| echo: false
+#| results: asis
+fontes <- readr::read_csv("dados/fontes.csv", show_col_types = FALSE) |> filter(grepl("5", relatorios))
+cat(paste0("- ", fontes$citacao, collapse = "\n"))
+```
+
+O código, o registo da recolha e as tabelas tratadas estão no [repositório do projeto, no GitHub](https://github.com/tiagolafonso/economia-da-energia/tree/main/mapas-e-redes).

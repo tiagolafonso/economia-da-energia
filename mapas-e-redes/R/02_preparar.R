@@ -55,9 +55,10 @@ bgri_simples <- tempfile(fileext = ".gpkg")
 gdal_utils("vectortranslate", abrir_zip("BGRI21_CONT.zip"), bgri_simples, options = c(
   "-nlt", "MULTIPOLYGON", "-nlt", "CONVERT_TO_LINEAR", "-sql", paste(
     "SELECT DTMN21, DTMNFR21, N_INDIVIDUOS, N_ALOJAMENTOS_FAMILIARES, N_EDIFICIOS_CLASSICOS,",
-    "N_EDIFICIOS_1_OU_2_PISOS, N_AGREGADOS_DOMESTICOS_PRIVADOS, geom FROM BGRI21_CONT")))
+    "N_EDIFICIOS_1_OU_2_PISOS, N_AGREGADOS_DOMESTICOS_PRIVADOS, N_ALOJAMENTOS_FAM_CLASS_RHABITUAL,",
+    "N_ALOJAMENTOS_FAM_CLASS_VAGOS_OU_RESID_SECUNDARIA, geom FROM BGRI21_CONT")))
 bgri <- st_read(bgri_simples, quiet = TRUE) |> st_transform(crs_pt)
-names(bgri)[1:7] <- c("dtmn21", "dtmnfr21", "pop", "aloj", "edif", "edif_baixos", "familias")
+names(bgri)[1:9] <- c("dtmn21", "dtmnfr21", "pop", "aloj", "edif", "edif_baixos", "familias", "habituais", "vagos_ou_secundarios")
 ponto <- suppressWarnings(st_point_on_surface(st_make_valid(bgri)))
 dentro <- st_intersects(ponto, freguesias)
 idx <- vapply(dentro, \(i) if (length(i)) i[1] else NA_integer_, integer(1))
@@ -201,6 +202,84 @@ recortes <- lapply(seq_len(nrow(centros)), \(i) {
 }) |> bind_rows()
 gravar(recortes, "postes_recortes.csv")
 print(count(recortes, local))
+
+# 11. Luminárias de iluminação pública ------------------------------------------------------
+# É uma fotografia do mês da recolha. Em parte do cadastro a tecnologia não está definida (em
+# Lisboa, em quase todo), por isso o peso do LED é sempre sobre as luminárias com tecnologia.
+lum <- ler_eredes("cadastro_iluminacao_publica") |>
+  transmute(dtmn = coddistritoconcelho, dtmnfr = coddistritoconcelhofreguesia, lum = luminarias,
+            kw = coalesce(potencia_instalada_total, 0) / 1000,
+            tipo = case_when(tipo_de_lampada == "LED" ~ "led", tipo_de_lampada == "Sódio" ~ "sodio",
+                             grepl("definido", tipo_de_lampada) ~ "nd", TRUE ~ "outras"))
+alargar <- function(d, chave) d |> summarise(lum = sum(lum), kw = round(sum(kw), 2), .by = all_of(c(chave, "tipo"))) |>
+  pivot_wider(names_from = tipo, values_from = c(lum, kw), values_fill = 0) |>
+  mutate(lum = lum_led + lum_sodio + lum_outras + lum_nd, .after = 1) |> select(-kw_nd) |> arrange(.data[[chave]])
+lum_freg <- lum |> filter(dtmnfr %in% freguesias$dtmnfr) |> alargar("dtmnfr")
+lum_conc <- alargar(lum, "dtmn")
+conferir("Luminárias em freguesias sem par na CAOP 2025", sum(lum$lum) - sum(lum_freg$lum), 0, tolerancia = 5000)
+conferir("Luminárias: soma dos concelhos igual ao ficheiro", sum(lum_conc$lum), sum(lum$lum))
+gravar(lum_freg, "luminarias_freguesia.csv"); gravar(lum_conc, "luminarias_concelho.csv")
+
+# 12. Consumo nacional de 15 em 15 minutos ----------------------------------------------------
+# A hora é a hora legal e marca o fim de cada quarto de hora. No dia em que a hora adianta, o
+# ficheiro traz a zero a hora que não existe: sai daqui. No dia em que atrasa há 100 quartos.
+nacional <- ler_eredes("consumo-total-nacional") |>
+  transmute(data = as.Date(date), hora = time, across(c(bt, mt, at, mat, total), \(x) as.integer(round(x)))) |>
+  filter(total > 0) |> distinct() |> arrange(data, hora)
+por_dia <- count(nacional, data)
+hora_muda <- as.Date(c("2023-03-26", "2024-03-31", "2025-03-30", "2026-03-29", "2023-10-29", "2024-10-27", "2025-10-26", "2026-10-25"))
+conferir("Consumo nacional: dias incompletos", sum(por_dia$n != 96 & !por_dia$data %in% c(hora_muda, max(por_dia$data))), 0, tolerancia = 5)
+conferir("Consumo nacional: dias em falta", as.integer(diff(range(nacional$data))) + 1 - nrow(por_dia), 0)
+conferir("Consumo nacional, 1.º trimestre de 2025 (TWh; REN: 14,1)",
+         round(sum(nacional$total[nacional$data >= "2025-01-01" & nacional$data <= "2025-03-31"]) / 1e9, 2), 14.1, tolerancia = 0.1)
+nanoparquet::write_parquet(nacional, file.path(dir_tratados, "consumo_nacional_15min.parquet"), compression = "zstd")
+
+# 13. Consumo mensal em baixa tensão -----------------------------------------------------------
+mensal_bt <- ler_eredes("3-consumos-faturados-por-municipio-ultimos-10-anos") |>
+  filter(nivel_de_tensao == "Baixa Tensão") |>
+  transmute(ano = as.integer(ano), mes = as.integer(mes), dtmn = coddistritoconcelho,
+            dtmnfr21 = coddistritoconcelhofreguesia, nome = freguesia, kwh = energia_ativa_kwh)
+bt_conc_mes <- mensal_bt |> filter(dtmn %in% concelhos$dtmn) |>
+  summarise(kwh = round(sum(kwh)), .by = c(ano, mes, dtmn)) |> arrange(ano, mes, dtmn)
+conferir("Consumo mensal: concelhos com dados em todos os meses", nrow(bt_conc_mes), 278 * nrow(distinct(mensal_bt, ano, mes)))
+conferir("Consumo mensal em BT fora dos concelhos (%, categoria OUTROS)",
+         round(100 * (1 - sum(bt_conc_mes$kwh) / sum(mensal_bt$kwh)), 4), 0, tolerancia = 0.01)
+gravar(bt_conc_mes, "consumo_bt_concelho_mes.csv")
+
+# Agosto face à média de julho e setembro, por dia, em cinco verões (2021 a 2025). Usa-se a
+# divisão de freguesias de 2021, a mesma dos Censos e a dos dados da E-REDES até abril de 2026. O
+# índice é a mediana dos cinco anos, para que um mês fora do normal não mande no resultado.
+dias_mes <- c("7" = 31, "8" = 31, "9" = 30)
+freg21 <- censos |> mutate(outro = dtmnfr %in% tab_freg$dtmnfr[tab_freg$outro_distribuidor]) |>
+  summarise(outro_distribuidor = sum(aloj[outro]) > 0.5 * sum(aloj), pop = sum(pop), aloj = sum(aloj),
+            habituais = sum(habituais), vagos_ou_secundarios = sum(vagos_ou_secundarios), .by = dtmnfr21)
+verao <- mensal_bt |> filter(ano %in% 2021:2025, mes %in% 7:9) |>
+  summarise(dia = sum(kwh) / dias_mes[[as.character(mes[1])]], .by = c(dtmnfr21, ano, mes)) |>
+  pivot_wider(names_from = mes, values_from = dia, names_prefix = "m") |> mutate(julset = (m7 + m9) / 2)
+agosto <- verao |> summarise(kwh_dia_agosto = round(mean(m8), 1), kwh_dia_julset = round(mean(julset), 1),
+                             indice = round(100 * median(m8 / julset), 4), .by = dtmnfr21) |>
+  left_join(verao |> transmute(dtmnfr21, ano, i = round(100 * m8 / julset, 4)) |>
+              pivot_wider(names_from = ano, values_from = i, names_prefix = "indice_"), by = "dtmnfr21")
+nomes21 <- ler_eredes("3-consumos-faturados-por-municipio-ultimos-10-anos") |> filter(ano == "2025") |>
+  distinct(dtmnfr21 = coddistritoconcelhofreguesia, nome = freguesia) |> distinct(dtmnfr21, .keep_all = TRUE) |>
+  left_join(st_drop_geometry(freguesias) |> select(dtmnfr21 = dtmnfr, freguesia), by = "dtmnfr21") |>
+  mutate(freguesia = coalesce(freguesia, nome)) |> select(-nome)
+tab_agosto <- freg21 |> left_join(agosto, by = "dtmnfr21") |> left_join(nomes21, by = "dtmnfr21") |>
+  mutate(dtmn = substr(dtmnfr21, 1, 4)) |> left_join(st_drop_geometry(concelhos) |> select(dtmn, concelho, distrito), by = "dtmn") |>
+  relocate(freguesia, concelho, distrito, .after = dtmnfr21) |> relocate(outro_distribuidor, .after = last_col()) |> select(-dtmn) |> arrange(dtmnfr21)
+sem_bt <- filter(tab_agosto, is.na(indice))
+message("Freguesias de 2021 sem consumo em BT na E-REDES: ", nrow(sem_bt), " (", paste0(sem_bt$freguesia, ", ", sem_bt$concelho, collapse = "; "), ")")
+conferir("Agosto: freguesias de 2021 na tabela", nrow(tab_agosto), 2882)
+conferir("Agosto: freguesias sem consumo em BT que não são de outro distribuidor", sum(!sem_bt$outro_distribuidor), 0)
+conferir("Agosto: população das freguesias de 2021", sum(tab_agosto$pop), pop_continente)
+gravar(tab_agosto, "agosto_freguesia.csv")
+
+# 14. Limites das freguesias de 2021, a partir das subsecções dos Censos -----------------------
+f21 <- terra::aggregate(terra::vect(bgri["dtmnfr21"]), by = "dtmnfr21", count = FALSE)
+f21 <- st_as_sf(f21)["dtmnfr21"] |> st_cast("MULTIPOLYGON", warn = FALSE)
+f21 <- rmapshaper::ms_simplify(f21, keep = 0.02, keep_shapes = TRUE) |> st_make_valid() |> st_set_precision(1)
+conferir("Limites: freguesias de 2021", nrow(f21), 2882)
+st_write(f21, limites, "freguesias_2021", quiet = TRUE)
 
 write.csv(bind_rows(validacao), "dados/validacao.csv", row.names = FALSE, fileEncoding = "UTF-8")
 if (!all(bind_rows(validacao)$ok)) stop("Há validações falhadas: ver dados/validacao.csv")

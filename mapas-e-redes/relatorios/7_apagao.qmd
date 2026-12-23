@@ -1,0 +1,129 @@
+---
+title: "O dia em que o consumo caiu a pique"
+subtitle: "O apagão de 28 de abril de 2025, de 15 em 15 minutos"
+date: 2026-12-22
+---
+
+```{r}
+#| label: preparar
+#| include: false
+source("R/00_config.R", encoding = "UTF-8")
+knitr::opts_chunk$set(out.width = if (knitr::pandoc_to("typst")) "57%" else "74%")
+knitr::read_chunk("R/09_post7_apagao.R")
+```
+
+```{r}
+#| label: p7-dados
+```
+
+```{r}
+#| label: p7-numeros
+```
+
+Às [11:33 de 28 de abril de 2025](https://www.erse.pt/comunicacao/comunicados/ersexplica-investigacao-ao-apagao-iberico-de-28-de-abril-de-2025/), uma segunda-feira, a eletricidade falhou em todo o território continental. A ERSE fala em [cerca de 6,4 milhões de clientes afetados](https://www.erse.pt/media/u4ilrgf4/erseexplica_apag%C3%A3o-classifica%C3%A7%C3%A3o-evento-excecional.pdf). Este relatório mostra esse dia no consumo que a E-REDES publica de 15 em 15 minutos e compara-o com uma segunda-feira normal.
+
+O essencial em três frases:
+
+- Às 11:30 o consumo era de `r n_pt(p7$antes)` MW. Às 12:00 era de `r n_pt(p7$depois)` MW.
+- Metade do consumo normal só voltou às `r hora_q(p7$metade[["total"]])`. Na baixa tensão foi às `r hora_q(p7$metade[["bt"]])` e na alta e muito alta tensão às `r hora_q(p7$metade[["alta"]])` do dia seguinte.
+- Nesse dia ficaram por consumir entre `r n_pt(p7$a_menos_ajustado)` e `r n_pt(p7$a_menos)` GWh, mais de `r n_pt(floor(10 * p7$a_menos_ajustado / p7$gwh_normal) * 10)` % de um dia normal.
+
+## Meia hora
+
+```{r}
+#| label: p7-dia
+```
+
+```{r}
+#| label: fig-dia
+#| echo: false
+#| fig-cap: "Consumo de eletricidade a 28 de abril de 2025, por nível de tensão, em MW. A tracejado, uma segunda-feira normal."
+#| fig-alt: "Áreas empilhadas por nível de tensão. O consumo segue perto do normal até às 11:33 e cai quase a zero. Fica assim até ao fim da tarde e sobe depressa entre as 20h e as 23h, sem chegar ao normal."
+guardar(p7_dia(), "post7_2_o_dia.png")
+```
+
+O valor das 11:30 ainda é o de uma manhã de trabalho. O das 11:45 já é de `r n_pt(p7$meio)` MW, porque o quarto de hora começou com luz e acabou sem ela. O mínimo do dia foi às `r hora_q(p7$minimo$q)`, com `r n_pt(p7$minimo$total)` MW, quase todos em alta tensão. O conjunto de dados não diz de onde vem esse resto.
+
+## Um dia diferente de todos
+
+```{r}
+#| label: p7-linhas
+```
+
+```{r}
+#| label: fig-linhas
+#| echo: false
+#| fig-cap: "Consumo de cada dia de abril e de maio de 2025. A branco, o dia 28 de abril."
+#| fig-alt: "Sessenta e uma linhas onduladas, umas por cima das outras, uma por dia. São todas parecidas, exceto a do dia 28 de abril, que cai a direito ao fim da manhã e só recupera ao fim da noite."
+guardar(p7_linhas(), "post7_3_cada_linha_um_dia.png")
+```
+
+```{r}
+#| label: p7-relevo
+```
+
+```{r}
+#| label: fig-relevo
+#| echo: false
+#| fig-cap: "Consumo de 31 de março a 28 de abril de 2025, em relevo. Cada faixa é um dia, da meia-noite à meia-noite."
+#| fig-alt: "Relevo dourado sobre fundo escuro. Ao fundo veem-se quatro semanas quase iguais, com vales nos fins de semana e nos feriados. À frente, a faixa do dia 28 de abril tem um buraco vertical que começa ao fim da manhã."
+guardar(p7_relevo(), "post7_1_relevo.jpg")
+```
+
+O consumo de um país é das coisas mais regulares que há. Os dias úteis repetem-se, os fins de semana também, e a diferença entre semanas seguidas é pequena. É por isso que o dia 28 de abril se encontra à primeira vista.
+
+## O regresso
+
+```{r}
+#| label: p7-regresso
+```
+
+```{r}
+#| label: fig-regresso
+#| echo: false
+#| fig-cap: "Consumo de cada nível de tensão em percentagem do normal à mesma hora, das 10:30 de 28 às 12:00 de 29 de abril de 2025."
+#| fig-alt: "Três linhas que caem quase a zero às 11:33. A da baixa tensão é a primeira a passar metade do normal, às 21:45. Segue-se a média tensão, às 22:45, e a alta e muito alta tensão, às 03:30."
+guardar(p7_regresso(), "post7_4_regresso.png")
+```
+
+```{r}
+#| label: tbl-regresso
+#| echo: false
+#| tbl-cap: "Hora a que o consumo voltou a metade do normal, por nível de tensão."
+dia_da <- function(q) if_else(q >= 96, "29 de abril", "28 de abril")
+m <- p7$metade[c("bt", "mt", "alta", "total")]
+tibble(`Nível de tensão` = c("Baixa tensão (casas e pequenos negócios)", "Média tensão", "Alta e muito alta tensão", "Total"),
+       Dia = dia_da(m), Hora = hora_q(m)) |> knitr::kable(align = c("l", "l", "r"))
+```
+
+Perto da meia-noite a baixa tensão já consumia mais do que numa noite normal. A alta e a muito alta tensão, onde estão as grandes fábricas, ainda não tinham voltado ao normal ao meio-dia seguinte.
+
+Isto é a ordem por que o consumo voltou, e não necessariamente a ordem por que a rede foi ligada. Uma fábrica com rede disponível à noite pode só ter voltado a trabalhar no dia seguinte.
+
+## Quanto ficou por consumir
+
+Uma segunda-feira normal consome `r n_pt(p7$gwh_normal, 1)` GWh. O dia 28 de abril ficou nos `r n_pt(p7$gwh_dia, 1)`. Das 11:30 às 23:45 a diferença é de `r n_pt(p7$a_menos, 1)` GWh.
+
+Parte dessa diferença já existia antes. Entre as 9:00 e as 11:30, o consumo estava `r pct(1 - p7$manha)` abaixo do das outras segundas-feiras. Se o resto do dia ficasse na mesma proporção, a diferença descia para `r n_pt(p7$a_menos_ajustado, 1)` GWh.
+
+A ERSE, com outro método, [indica](https://www.erse.pt/media/u4ilrgf4/erseexplica_apag%C3%A3o-classifica%C3%A7%C3%A3o-evento-excecional.pdf) 55,5 GWh de energia não fornecida na rede de transporte e 42,1 GWh na rede de distribuição.
+
+## Cuidados de leitura
+
+- **A hora.** Cada valor é a energia de um quarto de hora e a hora marca o fim desse quarto de hora, na hora legal. O consumo aparece em MW médios.
+- **A segunda-feira normal.** É a média de 7 e 14 de abril e de 5 e 12 de maio de 2025. Ficou de fora o dia 21 de abril, segunda-feira de Páscoa. Não há correção da temperatura.
+- **Consumo e perdas.** Os valores da E-REDES incluem as perdas na rede, por nível de tensão, e podem ser revistos.
+- **Baixa tensão.** São as casas, mas também as lojas, os cafés, os serviços e a iluminação pública.
+- **O que não se mede aqui.** Este conjunto de dados não mostra as causas do apagão, a produção nem a reposição da rede.
+
+## Dados
+
+```{r}
+#| label: fontes
+#| echo: false
+#| results: asis
+fontes <- readr::read_csv("dados/fontes.csv", show_col_types = FALSE) |> filter(grepl("7", relatorios))
+cat(paste0("- ", fontes$citacao, collapse = "\n"))
+```
+
+O código, o registo da recolha e as tabelas tratadas estão no [repositório do projeto, no GitHub](https://github.com/tiagolafonso/economia-da-energia/tree/main/mapas-e-redes).

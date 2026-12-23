@@ -21,12 +21,7 @@ p4 <- list(total = sum(freg$postes), pop = sum(freg$pop), por_poste = sum(freg$p
            denso = slice_max(conc, por_km2, n = 1))
 
 ## ---- p4-estilo ----
-noite <- "#0b0f14"; claro <- "#f3efe6"; claro_2 <- "#a9b0b8"
 rampa_postes <- c("#33270b", "#6b4d0b", "#a87608", "#f2a600", "#ffcf5c", "#fff4d6")
-tema_noite <- function() {
-  tema_base(noite, claro, claro_2) +
-    theme(legend.title = element_text(colour = claro), legend.text = element_text(colour = claro_2))
-}
 
 ## ---- p4-pontos ----
 p4_pontos <- function() {

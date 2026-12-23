@@ -3,10 +3,13 @@
 # pasta vazia. Assim o script único nunca fica diferente do código dos relatórios.
 
 partes <- c("00_config.R", "01_recolher.R", "02_preparar.R", "03_post1_populacao_autoconsumo.R",
-            "04_post2_crescimento.R", "05_post3_carros_eletricos.R", "06_post4_postes.R")
+            "04_post2_crescimento.R", "05_post3_carros_eletricos.R", "06_post4_postes.R",
+            "07_post5_natal.R", "08_post6_candeeiros.R", "09_post7_apagao.R", "10_post8_agosto.R")
 titulos <- c("Estilo e funções comuns", "Recolha dos dados", "Preparação e validação",
              "Post 1: população e autoconsumo", "Post 2: crescimento do autoconsumo",
-             "Post 3: carros elétricos e autoconsumo", "Post 4: postes de baixa tensão")
+             "Post 3: carros elétricos e autoconsumo", "Post 4: postes de baixa tensão",
+             "Post 5: a noite de Natal", "Post 6: candeeiros, LED e lâmpadas de sódio",
+             "Post 7: o apagão de 28 de abril de 2025", "Post 8: agosto nas aldeias")
 
 ler <- function(f) readLines(file.path("R", f), encoding = "UTF-8")
 codigo <- lapply(partes, ler)
@@ -21,8 +24,8 @@ cabecalho <- c(
   "# Tiago L. Afonso, https://github.com/tiagolafonso/economia-da-energia",
   "#",
   "# Como correr: pôr este ficheiro numa pasta vazia, fazer dela a pasta de trabalho e correr tudo.",
-  "# Descarrega cerca de 430 MB para dados/brutos e grava as figuras em figuras/.",
-  "# Os quatro relevos em 3D são a parte lenta. Para um ensaio rápido: Sys.setenv(MAPAS_AMOSTRAS = \"16\")",
+  "# Descarrega cerca de 450 MB para dados/brutos e grava as figuras em figuras/.",
+  "# Os relevos em 3D são a parte lenta. Para um ensaio rápido: Sys.setenv(MAPAS_AMOSTRAS = \"16\")",
   "#",
   "# Ficheiro gerado por R/99_montar_script_unico.R. Alterar os ficheiros da pasta R/, não este.",
   "",
